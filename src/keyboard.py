@@ -6,12 +6,15 @@ class VirtualKeyboard:
 
     BKSP = "BKSP"
     SPACE = "SPACE"
-
+    CLEAR = "CLEAR"
+    CAPS = "CAPS"
+    
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
         self.key_height = 60
         self.gap = 8
         self.typed_text = ""
+        self.caps_lock = True
 
         # Key repetition settings
         self.initial_delay = 1.0  # Wait 1 second
@@ -78,7 +81,21 @@ class VirtualKeyboard:
                 "y": special_y,
                 "width": 2 * self.key_height,
                 "height": self.key_height
-            }
+            },
+            {
+                "label": self.CLEAR,
+                "x": 650,
+                "y": special_y,
+                "width": 120,
+                "height": self.key_height
+            },
+            {
+                "label": self.CAPS,
+                "x": 50,
+                "y": special_y,
+                "width": 100,
+                "height": self.key_height
+            },
         ])
         return keys
 
@@ -117,14 +134,26 @@ class VirtualKeyboard:
 
     def handle_key_action(self, key_label):
 
-        if key_label == self.SPACE:
-            self.typed_text += " "
+        match key_label:
+            case self.CAPS:
+                self.caps_lock = not self.caps_lock
 
-        elif key_label == self.BKSP:
-            self.typed_text = self.typed_text[:-1]
+            case self.SPACE:
+                self.typed_text += " "
 
-        else:
-            self.typed_text += key_label
+            case self.BKSP:
+                self.typed_text = self.typed_text[:-1]
+
+            case self.CLEAR:
+                self.typed_text = ""
+
+            case _:
+                character = (
+                    key_label.upper()
+                    if self.caps_lock
+                    else key_label.lower()
+                )
+                self.typed_text += character
 
 
     def clear_all(self):
@@ -195,11 +224,14 @@ class VirtualKeyboard:
             width = key["width"]
             height = key["height"]
 
-            color = (
-                (255, 0, 0)
-                if hovered_key == key
-                else (255, 255, 255)
-            )
+            if key["label"] == "CAPS" and self.caps_lock:
+                color = (0, 255, 0)
+
+            elif hovered_key == key:
+                color = (0, 255, 255)
+
+            else:
+                color = (255, 255, 255)
 
             cv2.rectangle(
                 frame,
