@@ -8,7 +8,12 @@ class VirtualKeyboard:
     SPACE = "SPACE"
     CLEAR = "CLEAR"
     CAPS = "CAPS"
-    
+    MODE = "MODE"
+
+    # Activation modes
+    PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
+    DWELL_MODE = "DWELL"  # Hold the finger on a key to press
+
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
         self.key_height = 60
@@ -23,6 +28,16 @@ class VirtualKeyboard:
         # Current key repetition state
         self.current_key = None
         self.next_repeat_time = None
+
+        # Activation mode
+        self.mode = self.PINCH_MODE
+
+        # Dwell settings and state
+        self.dwell_time = 0.8  # Hold 800 ms on a key to press it
+        self.dwell_key = None
+        self.dwell_start_time = None
+        self.dwell_fired = False
+        self.last_hovered_label = None
 
         self.POSITION_X = position_x 
         self.POSITION_Y = position_y 
@@ -96,9 +111,76 @@ class VirtualKeyboard:
                 "width": 100,
                 "height": self.key_height
             },
+            {
+                "label": self.MODE,
+                "x": 790,
+                "y": special_y,
+                "width": 120,
+                "height": self.key_height
+            },
         ])
         return keys
 
+
+    def update(self, key, is_pinching):
+        """Press keys using the current activation mode."""
+
+        self.last_hovered_label = key["label"] if key else None
+
+        if self.mode == self.DWELL_MODE:
+            self.update_dwell(key)
+        else:
+            self.update_key_press(key, is_pinching)
+
+    def update_dwell(self, key):
+
+        current_time = time.monotonic()
+        key_label = key["label"] if key else None
+
+        # Moved to another key (or off the keyboard): restart the timer
+        if key_label != self.dwell_key:
+            self.dwell_key = key_label
+            self.dwell_start_time = current_time
+            self.dwell_fired = False
+            return
+
+        # Each key fires once; move off it to press it again
+        if key_label is None or self.dwell_fired:
+            return
+
+        if current_time - self.dwell_start_time >= self.dwell_time:
+            self.dwell_fired = True
+            self.handle_key_action(key_label)
+
+    def get_dwell_progress(self):
+        """Dwell progress for the hovered key, from 0 to 1."""
+
+        if (
+            self.mode != self.DWELL_MODE
+            or self.dwell_key is None
+            or self.dwell_fired
+        ):
+            return 0.0
+
+        elapsed = time.monotonic() - self.dwell_start_time
+        return min(1.0, elapsed / self.dwell_time)
+
+    def toggle_mode(self):
+
+        if self.mode == self.PINCH_MODE:
+            self.mode = self.DWELL_MODE
+        else:
+            self.mode = self.PINCH_MODE
+
+        # Reset pinch state
+        self.current_key = None
+        self.next_repeat_time = None
+
+        # The key under the finger (e.g. MODE itself) must be left
+        # before it can be pressed in dwell mode
+        self.dwell_key = self.last_hovered_label
+        self.dwell_start_time = time.monotonic()
+        self.dwell_fired = True
 
     def update_key_press(self, key, is_pinching):
 
@@ -146,6 +228,9 @@ class VirtualKeyboard:
 
             case self.CLEAR:
                 self.typed_text = ""
+
+            case self.MODE:
+                self.toggle_mode()
 
             case _:
                 character = (
@@ -233,6 +318,18 @@ class VirtualKeyboard:
             else:
                 color = (255, 255, 255)
 
+            # Dwell progress: bar filling the hovered key
+            progress = self.get_dwell_progress()
+
+            if hovered_key == key and progress > 0:
+                cv2.rectangle(
+                    frame,
+                    (x, y + height - 10),
+                    (x + int(width * progress), y + height),
+                    (0, 255, 255),
+                    cv2.FILLED
+                )
+
             cv2.rectangle(
                 frame,
                 (x, y),
@@ -251,7 +348,22 @@ class VirtualKeyboard:
                 2
             )
 
+        self.draw_mode(frame)
+
         return frame
+
+    def draw_mode(self, frame):
+
+        cv2.rectangle(frame, (50, 110), (400, 145), (0, 0, 0), cv2.FILLED)
+        cv2.putText(
+            frame,
+            f"Mode: {self.mode} (M to toggle)",
+            (60, 135),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (255, 255, 255),
+            2
+        )
     
     def press_key(self, key):
 

@@ -94,7 +94,7 @@ def main():
                 frame.shape
             )
 
-            keyboard.update_key_press(
+            keyboard.update(
                 hovered_key,
                 is_pinching
             )
@@ -104,8 +104,14 @@ def main():
             cv2.imshow("Virtual Keyboard - Webcam", frame)
 
             # Exit when the user presses 'q'
-            if cv2.waitKey(1) & 0xFF == ord("q"):
+            key = cv2.waitKey(1) & 0xFF
+
+            if key == ord("q"):
                 break
+
+            # Toggle PINCH / DWELL from the laptop keyboard
+            if key == ord("m"):
+                keyboard.toggle_mode()
 
     finally:
         tracker.close()
