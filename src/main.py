@@ -88,16 +88,13 @@ def main():
                 frame.shape
             )
 
-            keyboard.draw(frame, hovered_key)
-            is_pinching = tracker.is_pinching(
-                results,
-                frame.shape
-            )
+            is_pressing = tracker.is_pressing(results)
 
             keyboard.update(
                 hovered_key,
-                is_pinching
+                is_pressing
             )
+            keyboard.draw(frame, hovered_key)
         
             keyboard.draw_text_area(frame)
             # Display the video feed
@@ -109,7 +106,7 @@ def main():
             if key == ord("q"):
                 break
 
-            # Toggle PINCH / DWELL from the laptop keyboard
+            # Toggle DEPTH / DWELL from the laptop keyboard
             if key == ord("m"):
                 keyboard.toggle_mode()
 
@@ -121,3 +118,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    

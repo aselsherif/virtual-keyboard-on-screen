@@ -47,6 +47,10 @@ class HandTracker:
             self.vision.HandLandmarker.create_from_options(options)
         )
 
+        #Initialize the press gesture variables
+        self.previous_z = None
+        self.press_active = False
+
     def detect(self, frame, timestamp_ms):
 
         # Convert OpenCV BGR image to RGB
@@ -145,7 +149,7 @@ class HandTracker:
 
         return x, y
 
-    def is_pinching(self, results, frame_shape, threshold=20):
+    def is_pinching(self, results, frame_shape, threshold=30):
 
         if not results.hand_landmarks:
             return False
@@ -169,6 +173,40 @@ class HandTracker:
         )
 
         return distance < threshold
+
+
+    def is_pressing(self, results, threshold=0.03):
+        if not results.hand_landmarks:
+            self.previous_z = None
+            self.press_active = False
+            return False
+
+        # Get the index fingertip
+        index_tip = results.hand_landmarks[0][8]
+        current_z = index_tip.z
+
+        # Initialize the baseline and press state
+        if self.previous_z is None:
+            self.previous_z = current_z
+            self.press_active = False
+            return False
+
+        # Detect movement toward the camera
+        depth_change = self.previous_z - current_z
+
+        # Update the previous depth
+        self.previous_z = current_z
+
+        # Register only one press until the finger resets
+        if not self.press_active and depth_change > threshold:
+            self.press_active = True
+            return True
+
+        # Allow another press after the finger returns
+        if self.press_active and depth_change < 0:
+            self.press_active = False
+
+        return False
 
     def close(self):
         self.landmarker.close()

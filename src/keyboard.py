@@ -11,8 +11,8 @@ class VirtualKeyboard:
     MODE = "MODE"
 
     # Activation modes
-    PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
-    DWELL_MODE = "DWELL"  # Hold the finger on a key to press
+    DEPTH_MODE = "DEPTH"
+    DWELL_MODE = "DWELL"
 
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
@@ -30,10 +30,9 @@ class VirtualKeyboard:
         self.next_repeat_time = None
 
         # Activation mode
-        self.mode = self.PINCH_MODE
+        self.mode = self.DEPTH_MODE
 
-        # Dwell settings and state
-        self.dwell_time = 0.8  # Hold 800 ms on a key to press it
+        self.dwell_time = 0.8
         self.dwell_key = None
         self.dwell_start_time = None
         self.dwell_fired = False
@@ -122,7 +121,7 @@ class VirtualKeyboard:
         return keys
 
 
-    def update(self, key, is_pinching):
+    def update(self, key, is_pressing):
         """Press keys using the current activation mode."""
 
         self.last_hovered_label = key["label"] if key else None
@@ -130,10 +129,9 @@ class VirtualKeyboard:
         if self.mode == self.DWELL_MODE:
             self.update_dwell(key)
         else:
-            self.update_key_press(key, is_pinching)
+            self.update_key_press(key, is_pressing)
 
     def update_dwell(self, key):
-
         current_time = time.monotonic()
         key_label = key["label"] if key else None
 
@@ -143,7 +141,7 @@ class VirtualKeyboard:
             self.dwell_start_time = current_time
             self.dwell_fired = False
             return
-
+        
         # Each key fires once; move off it to press it again
         if key_label is None or self.dwell_fired:
             return
@@ -166,11 +164,10 @@ class VirtualKeyboard:
         return min(1.0, elapsed / self.dwell_time)
 
     def toggle_mode(self):
-
-        if self.mode == self.PINCH_MODE:
+        if self.mode == self.DEPTH_MODE:
             self.mode = self.DWELL_MODE
         else:
-            self.mode = self.PINCH_MODE
+            self.mode = self.DEPTH_MODE
 
         # Reset pinch state
         self.current_key = None
@@ -182,11 +179,12 @@ class VirtualKeyboard:
         self.dwell_start_time = time.monotonic()
         self.dwell_fired = True
 
-    def update_key_press(self, key, is_pinching):
+
+    def update_key_press(self, key, is_pressing):
 
         current_time = time.monotonic()
 
-        if not is_pinching or key is None:
+        if not is_pressing or key is None:
             self.current_key = None
             self.next_repeat_time = None
             return
@@ -231,7 +229,6 @@ class VirtualKeyboard:
 
             case self.MODE:
                 self.toggle_mode()
-
             case _:
                 character = (
                     key_label.upper()
@@ -318,7 +315,7 @@ class VirtualKeyboard:
             else:
                 color = (255, 255, 255)
 
-            # Dwell progress: bar filling the hovered key
+        # Dwell progress: bar filling the hovered key
             progress = self.get_dwell_progress()
 
             if hovered_key == key and progress > 0:
@@ -328,7 +325,7 @@ class VirtualKeyboard:
                     (x + int(width * progress), y + height),
                     (0, 255, 255),
                     cv2.FILLED
-                )
+                )        
 
             cv2.rectangle(
                 frame,
@@ -349,7 +346,6 @@ class VirtualKeyboard:
             )
 
         self.draw_mode(frame)
-
         return frame
 
     def draw_mode(self, frame):
@@ -364,6 +360,8 @@ class VirtualKeyboard:
             (255, 255, 255),
             2
         )
+
+        return frame
     
     def press_key(self, key):
 
