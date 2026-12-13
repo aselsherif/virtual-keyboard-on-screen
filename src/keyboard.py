@@ -17,7 +17,7 @@ class VirtualKeyboard:
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
         self.key_height = 60
-        self.gap = 8
+        self.gap = 10
         self.typed_text = ""
         self.caps_lock = True
 
