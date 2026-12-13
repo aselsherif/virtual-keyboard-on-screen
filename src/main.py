@@ -60,7 +60,26 @@ def main():
                 frame.shape
             )
 
-            # Draw virtual cursor
+            hovered_key = keyboard.get_hovered_key(
+                finger_position,
+                frame.shape
+            )
+
+            is_pinching = tracker.is_pinching(
+                results,
+                frame.shape
+            )
+
+            keyboard.update(
+                hovered_key,
+                is_pinching
+            )
+
+            # Text area first, so the quit modal can dim it
+            keyboard.draw_text_area(frame)
+            keyboard.draw(frame, hovered_key)
+
+            # Draw virtual cursor last, so it stays visible over the modal
             if finger_position:
 
                 x, y = finger_position
@@ -83,30 +102,13 @@ def main():
                     2
                 )
 
-            hovered_key = keyboard.get_hovered_key(
-                finger_position,
-                frame.shape
-            )
-
-            keyboard.draw(frame, hovered_key)
-            is_pinching = tracker.is_pinching(
-                results,
-                frame.shape
-            )
-
-            keyboard.update(
-                hovered_key,
-                is_pinching
-            )
-        
-            keyboard.draw_text_area(frame)
             # Display the video feed
             cv2.imshow("Virtual Keyboard - Webcam", frame)
 
-            # Exit when the user presses 'q'
+            # Exit with 'q' or the X (Q) key on the virtual keyboard
             key = cv2.waitKey(1) & 0xFF
 
-            if key == ord("q"):
+            if key == ord("q") or keyboard.quit_requested:
                 break
 
             # Toggle PINCH / DWELL from the laptop keyboard
