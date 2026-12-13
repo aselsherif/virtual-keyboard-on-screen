@@ -9,6 +9,7 @@ class VirtualKeyboard:
     CLEAR = "CLEAR"
     CAPS = "CAPS"
     MODE = "MODE"
+    SWITCH_LANG = "EN/AR"
 
     # Activation modes
     DEPTH_MODE = "DEPTH"
@@ -146,6 +147,14 @@ class VirtualKeyboard:
                 "width": 120,
                 "height": self.key_height
             },
+            {
+                "label": self.SWITCH_LANG,
+                 "x": 830,
+                 "y": special_y,
+                 "width": 120,
+                 "height": self.key_height
+            },
+
         ])
         return keys
 
@@ -258,6 +267,9 @@ class VirtualKeyboard:
 
             case self.MODE:
                 self.toggle_mode()
+
+            case self.SWITCH_LANG:
+                self.toggle_language()
             case _:
                 character = (
                     key_label.upper()
