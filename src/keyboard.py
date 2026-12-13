@@ -9,6 +9,18 @@ class VirtualKeyboard:
     CLEAR = "CLEAR"
     CAPS = "CAPS"
     MODE = "MODE"
+    QUIT = "QUIT"
+    QUIT_CONFIRM = "QUIT_CONFIRM"
+    QUIT_CANCEL = "QUIT_CANCEL"
+    NUMPAD = "NUMPAD"
+
+    # Text shown on keys whose label differs from their name
+    DISPLAY_LABELS = {
+        MODE: "MODE (M)",
+        QUIT: "X (Q)",
+        QUIT_CONFIRM: "QUIT",
+        QUIT_CANCEL: "CANCEL",
+    }
 
     # Activation modes
     PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
@@ -19,7 +31,13 @@ class VirtualKeyboard:
         self.key_height = 60
         self.gap = 10
         self.typed_text = ""
-        self.caps_lock = True
+        self.caps_lock = False  # Lowercase by default
+        self.quit_requested = False
+
+        # Quit confirmation modal
+        self.quit_modal_open = False
+        self.wait_for_release = False  # Pinch must be released first
+        self.numpad_visible = False
 
         # Key repetition settings
         self.initial_delay = 1.0  # Wait 1 second
@@ -48,8 +66,18 @@ class VirtualKeyboard:
             list("ZXCVBNM")
         ]
 
+        self.numpad_rows = [
+            list("789"),
+            list("456"),
+            list("123"),
+        ]
+
     def get_keys(self, frame_shape):
         height, width, _ = frame_shape
+
+        # While the quit modal is open, only its buttons exist
+        if self.quit_modal_open:
+            return self.get_quit_modal_keys(width, height)
 
         start_x = self.POSITION_X
         start_y = height - self.POSITION_Y
@@ -77,50 +105,172 @@ class VirtualKeyboard:
                     "height": self.key_height
                 })
 
-        # Special keys
+        # Special keys row, under the letters and as wide as the top row
         special_y = start_y + 3 * (
             self.key_height + self.gap
         )
+        row_width = (
+            len(self.rows[0]) * (self.key_width + self.gap) - self.gap
+        )
+        special_keys = [
+            (self.CAPS, 120),
+            (self.SPACE, row_width - 3 * 120 - 3 * self.gap),
+            (self.BKSP, 120),
+            (self.CLEAR, 120),
+        ]
 
-        keys.extend([
-            {
-                "label": self.SPACE,
-                "x": 250,
+        x = start_x
+        for label, key_width in special_keys:
+            keys.append({
+                "label": label,
+                "x": x,
                 "y": special_y,
-                "width": 220,
+                "width": key_width,
                 "height": self.key_height
-            },
-            {
-                "label": self.BKSP,
-                "x": 480,
-                "y": special_y,
-                "width": 2 * self.key_height,
-                "height": self.key_height
-            },
-            {
-                "label": self.CLEAR,
-                "x": 650,
-                "y": special_y,
-                "width": 120,
-                "height": self.key_height
-            },
-            {
-                "label": self.CAPS,
-                "x": 50,
-                "y": special_y,
-                "width": 100,
-                "height": self.key_height
-            },
-            {
-                "label": self.MODE,
-                "x": 790,
-                "y": special_y,
-                "width": 120,
-                "height": self.key_height
-            },
-        ])
+            })
+            x += key_width + self.gap
+
+        if self.numpad_visible:
+            keys.extend(self.get_numpad_keys(width, start_y))
+
+        keys.extend(self.get_action_bar_keys(start_x, start_y))
+        keys.append(self.get_quit_key(width))
         return keys
 
+
+    def get_action_bar_keys(self, start_x, start_y):
+        """MODE and NUMPAD, centered above the letter rows."""
+
+        bar_keys = [
+            (self.MODE, 160),
+            (self.NUMPAD, 160),
+        ]
+
+        keyboard_width = (
+            len(self.rows[0]) * (self.key_width + self.gap) - self.gap
+        )
+        bar_width = (
+            sum(key_width for _, key_width in bar_keys)
+            + self.gap * (len(bar_keys) - 1)
+        )
+        x = start_x + (keyboard_width - bar_width) // 2
+        y = start_y - self.key_height - self.gap
+
+        keys = []
+        for label, key_width in bar_keys:
+            keys.append({
+                "label": label,
+                "x": x,
+                "y": y,
+                "width": key_width,
+                "height": self.key_height
+            })
+            x += key_width + self.gap
+
+        return keys
+
+    def get_quit_key(self, width):
+        """X (Q) in the top-right corner, next to the text area."""
+
+        return {
+            "label": self.QUIT,
+            "x": width - 50 - 120,
+            "y": 30,
+            "width": 120,
+            "height": 70
+        }
+
+    def get_quit_modal_box(self, width, height):
+        """The modal's rectangle (x1, y1, x2, y2), centered on screen."""
+
+        box_width, box_height = 560, 260
+        x1 = (width - box_width) // 2
+        y1 = (height - box_height) // 2
+
+        return x1, y1, x1 + box_width, y1 + box_height
+
+    def get_quit_modal_keys(self, width, height):
+        """CANCEL on the left, QUIT on the right, far apart."""
+
+        x1, y1, x2, y2 = self.get_quit_modal_box(width, height)
+        button_width, button_height = 180, 70
+        button_y = y2 - button_height - 40
+
+        return [
+            {
+                "label": self.QUIT_CANCEL,
+                "x": x1 + 50,
+                "y": button_y,
+                "width": button_width,
+                "height": button_height
+            },
+            {
+                "label": self.QUIT_CONFIRM,
+                "x": x2 - 50 - button_width,
+                "y": button_y,
+                "width": button_width,
+                "height": button_height
+            },
+        ]
+
+    def open_quit_modal(self):
+        self.quit_modal_open = True
+        self.guard_next_press()
+
+    def close_quit_modal(self):
+        self.quit_modal_open = False
+        self.guard_next_press()
+
+    def guard_next_press(self):
+        """After the layout changes, don't let the same pinch or dwell
+        press whatever key is now under the finger."""
+
+        # Pinch: wait until the current pinch is released
+        self.wait_for_release = True
+        self.current_key = None
+        self.next_repeat_time = None
+
+        # Dwell: the finger must move to a key first
+        self.dwell_key = None
+        self.dwell_start_time = time.monotonic()
+        self.dwell_fired = True
+
+    def get_numpad_keys(self, width, start_y):
+        """Numpad on the right edge, aligned with the letter rows."""
+
+        step = self.key_width + self.gap
+        numpad_width = 3 * step - self.gap
+        start_x = width - 50 - numpad_width
+
+        keys = []
+        for row_index, row in enumerate(self.numpad_rows):
+            for col_index, label in enumerate(row):
+                keys.append({
+                    "label": label,
+                    "x": start_x + col_index * step,
+                    "y": start_y + row_index * step,
+                    "width": self.key_width,
+                    "height": self.key_height
+                })
+
+        # Bottom row: wide 0 and a dot
+        bottom_y = start_y + 3 * step
+        keys.append({
+            "label": "0",
+            "x": start_x,
+            "y": bottom_y,
+            "width": 2 * step - self.gap,
+            "height": self.key_height
+        })
+        keys.append({
+            "label": ".",
+            "x": start_x + 2 * step,
+            "y": bottom_y,
+            "width": self.key_width,
+            "height": self.key_height
+        })
+
+        return keys
 
     def update(self, key, is_pinching):
         """Press keys using the current activation mode."""
@@ -186,6 +336,11 @@ class VirtualKeyboard:
 
         current_time = time.monotonic()
 
+        if self.wait_for_release:
+            if not is_pinching:
+                self.wait_for_release = False
+            return
+
         if not is_pinching or key is None:
             self.current_key = None
             self.next_repeat_time = None
@@ -231,6 +386,18 @@ class VirtualKeyboard:
 
             case self.MODE:
                 self.toggle_mode()
+
+            case self.QUIT:
+                self.open_quit_modal()
+
+            case self.QUIT_CONFIRM:
+                self.quit_requested = True
+
+            case self.QUIT_CANCEL:
+                self.close_quit_modal()
+
+            case self.NUMPAD:
+                self.numpad_visible = not self.numpad_visible
 
             case _:
                 character = (
@@ -302,6 +469,9 @@ class VirtualKeyboard:
 
     def draw(self, frame, hovered_key=None):
 
+        if self.quit_modal_open:
+            self.draw_quit_modal_background(frame)
+
         for key in self.get_keys(frame.shape):
 
             x = key["x"]
@@ -309,11 +479,17 @@ class VirtualKeyboard:
             width = key["width"]
             height = key["height"]
 
-            if key["label"] == "CAPS" and self.caps_lock:
+            if (
+                (key["label"] == self.CAPS and self.caps_lock)
+                or (key["label"] == self.NUMPAD and self.numpad_visible)
+            ):
                 color = (0, 255, 0)
 
             elif hovered_key == key:
                 color = (0, 255, 255)
+
+            elif key["label"] in (self.QUIT, self.QUIT_CONFIRM):
+                color = (0, 0, 255)
 
             else:
                 color = (255, 255, 255)
@@ -338,19 +514,70 @@ class VirtualKeyboard:
                 2
             )
 
-            cv2.putText(
-                frame,
-                key["label"],
-                (x + 18, y + 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1,
-                color,
-                2
+            self.draw_label(
+                frame, key, self.get_display_label(key["label"]), color
             )
 
-        self.draw_mode(frame)
+        if not self.quit_modal_open:
+            self.draw_mode(frame)
 
         return frame
+
+    def draw_quit_modal_background(self, frame):
+        """Dim the screen and draw the modal box and its question."""
+
+        height, width, _ = frame.shape
+
+        # Dim everything behind the modal
+        frame[:] = (frame * 0.35).astype(frame.dtype)
+
+        x1, y1, x2, y2 = self.get_quit_modal_box(width, height)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 40, 40), cv2.FILLED)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 255), 2)
+
+        title = "Close the app?"
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        (text_width, _), _ = cv2.getTextSize(title, font, 1.2, 3)
+        cv2.putText(
+            frame,
+            title,
+            ((x1 + x2 - text_width) // 2, y1 + 80),
+            font,
+            1.2,
+            (255, 255, 255),
+            3
+        )
+
+    def get_display_label(self, label):
+        """Letters follow CAPS: 'a' when off, 'A' when on."""
+
+        if len(label) == 1 and label.isalpha():
+            return label.upper() if self.caps_lock else label.lower()
+
+        return self.DISPLAY_LABELS.get(label, label)
+
+    def draw_label(self, frame, key, text, color):
+        """Draw text centered in the key, shrinking it if it is too wide."""
+
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        thickness = 2
+        padding = 12
+        scale = 1.0 if len(text) == 1 else 0.9
+
+        while True:
+            (text_width, text_height), _ = cv2.getTextSize(
+                text, font, scale, thickness
+            )
+            if text_width <= key["width"] - 2 * padding or scale <= 0.4:
+                break
+            scale -= 0.05
+
+        text_x = key["x"] + (key["width"] - text_width) // 2
+        text_y = key["y"] + (key["height"] + text_height) // 2
+
+        cv2.putText(
+            frame, text, (text_x, text_y), font, scale, color, thickness
+        )
 
     def draw_mode(self, frame):
 
@@ -376,10 +603,12 @@ class VirtualKeyboard:
 
         height, width, _ = frame.shape
 
+        text_area_right = self.get_quit_key(width)["x"] - self.gap
+
         cv2.rectangle(
             frame,
             (50, 30),
-            (width - 50, 100),
+            (text_area_right, 100),
             (0, 0, 0),
             2
         )
