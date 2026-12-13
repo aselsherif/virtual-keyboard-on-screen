@@ -14,12 +14,31 @@ class VirtualKeyboard:
     DEPTH_MODE = "DEPTH"
     DWELL_MODE = "DWELL"
 
+    ENGLISH = "EN"
+    ARABIC = "AR"
+
+
+    ENGLISH_ROWS = [
+    list("QWERTYUIOP[]"),
+    list("ASDFGHJKL;'"),
+    list("ZXCVBNM,./")
+]
+
+    ARABIC_ROWS = [
+    list("ضصثقفغعهخحجد"),
+    list("شسيبلاتنمكط"),
+    ["ئ", "ء", "ؤ", "ر", "لا", "ا", "ى", "ة", "و", "ز", "ظ"]
+]
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
         self.key_height = 60
         self.gap = 8
         self.typed_text = ""
         self.caps_lock = True
+
+        # Current keyboard language
+        self.language = self.ENGLISH
+        self.rows = self.ENGLISH_ROWS
 
         # Key repetition settings
         self.initial_delay = 1.0  # Wait 1 second
@@ -41,11 +60,21 @@ class VirtualKeyboard:
         self.POSITION_X = position_x 
         self.POSITION_Y = position_y 
 
-        self.rows = [
-            list("QWERTYUIOP"),
-            list("ASDFGHJKL"),
-            list("ZXCVBNM")
-        ]
+        #self.rows = [
+         #   list("QWERTYUIOP"),
+          #  list("ASDFGHJKL"),
+           # list("ZXCVBNM")
+        #]
+
+    def toggle_language(self):
+        if self.language == self.ENGLISH:
+            self.language = self.ARABIC
+            self.rows = self.ARABIC_ROWS
+        else:
+            self.language = self.ENGLISH
+            self.rows = self.ENGLISH_ROWS
+
+        print(f"Keyboard language: {self.language}")
 
     def get_keys(self, frame_shape):
         height, width, _ = frame_shape
@@ -84,35 +113,35 @@ class VirtualKeyboard:
         keys.extend([
             {
                 "label": self.SPACE,
-                "x": 250,
+                "x": 210,
                 "y": special_y,
                 "width": 220,
                 "height": self.key_height
             },
             {
                 "label": self.BKSP,
-                "x": 480,
+                "x": 440,
                 "y": special_y,
-                "width": 2 * self.key_height,
+                "width": 120,
                 "height": self.key_height
             },
             {
                 "label": self.CLEAR,
-                "x": 650,
+                "x": 570,
                 "y": special_y,
                 "width": 120,
                 "height": self.key_height
             },
             {
                 "label": self.CAPS,
-                "x": 50,
+                "x": 100,
                 "y": special_y,
                 "width": 100,
                 "height": self.key_height
             },
             {
                 "label": self.MODE,
-                "x": 790,
+                "x": 700,
                 "y": special_y,
                 "width": 120,
                 "height": self.key_height
@@ -346,7 +375,10 @@ class VirtualKeyboard:
             )
 
         self.draw_mode(frame)
+        self.draw_language(frame)
         return frame
+
+    
 
     def draw_mode(self, frame):
 
@@ -362,6 +394,17 @@ class VirtualKeyboard:
         )
 
         return frame
+
+    def draw_language(self, frame):
+        cv2.putText(
+            frame,
+            f"Language: {self.language}",
+            (50, 175),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (255, 255, 255),
+            2
+        )
     
     def press_key(self, key):
 

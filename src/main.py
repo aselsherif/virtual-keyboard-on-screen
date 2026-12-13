@@ -107,8 +107,11 @@ def main():
                 break
 
             # Toggle DEPTH / DWELL from the laptop keyboard
-            if key == ord("m"):
+            if key == (ord("m"), ord("M")):
                 keyboard.toggle_mode()
+
+            if key in (ord("l"), ord("L")):
+                keyboard.toggle_language()
 
     finally:
         tracker.close()
