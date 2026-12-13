@@ -6,6 +6,8 @@ import mediapipe as mp
 
 class HandTracker:
 
+    DEFAULT_PINCHING_DISTANCE = 30
+
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
         (0, 1), (1, 2), (2, 3), (3, 4),
@@ -145,7 +147,7 @@ class HandTracker:
 
         return x, y
 
-    def is_pinching(self, results, frame_shape, threshold=20):
+    def is_pinching(self, results, frame_shape, threshold = DEFAULT_PINCHING_DISTANCE):
 
         if not results.hand_landmarks:
             return False
