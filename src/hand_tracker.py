@@ -3,8 +3,6 @@ import cv2
 import math
 import mediapipe as mp
 
-from hand_distance import HandDistanceEstimator
-
 
 class HandTracker:
 
@@ -50,9 +48,6 @@ class HandTracker:
         self.landmarker = (
             self.vision.HandLandmarker.create_from_options(options)
         )
-
-        # Real distance from the camera, for DEPTH mode
-        self.distance_estimator = HandDistanceEstimator()
 
     def detect(self, frame, timestamp_ms):
 
@@ -176,21 +171,6 @@ class HandTracker:
         )
 
         return distance < threshold
-
-    def get_fingertip_distance(self, results, frame_shape):
-        """The index fingertip's real distance from the camera, in cm
-        (smaller = closer), or None if no hand was found.
-
-        Pushing the whole hand or the finger toward the camera makes this
-        smaller, so DEPTH mode presses on that.
-        """
-
-        height, width, _ = frame_shape
-        estimate = self.distance_estimator.estimate_from_results(
-            results, width, height
-        )
-
-        return estimate["tip_cm"] if estimate else None
 
     def close(self):
         self.landmarker.close()
