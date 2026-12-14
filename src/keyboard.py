@@ -2,6 +2,8 @@
 import cv2
 import time
 
+from modal import ConfirmModal
+
 class VirtualKeyboard:
 
     BKSP = "BKSP"
@@ -10,16 +12,12 @@ class VirtualKeyboard:
     CAPS = "CAPS"
     MODE = "MODE"
     QUIT = "QUIT"
-    QUIT_CONFIRM = "QUIT_CONFIRM"
-    QUIT_CANCEL = "QUIT_CANCEL"
     NUMPAD = "NUMPAD"
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
         MODE: "MODE (M)",
         QUIT: "X (Q)",
-        QUIT_CONFIRM: "QUIT",
-        QUIT_CANCEL: "CANCEL",
     }
 
     # Activation modes
@@ -34,8 +32,13 @@ class VirtualKeyboard:
         self.caps_lock = False  # Lowercase by default
         self.quit_requested = False
 
-        # Quit confirmation modal
-        self.quit_modal_open = False
+        # Confirmation modals (only one can be open at a time)
+        self.active_modal = None
+        self.quit_modal = ConfirmModal(
+            title="Close the app?",
+            confirm_text="QUIT",
+            on_confirm=self.request_quit
+        )
         self.wait_for_release = False  # Pinch must be released first
         self.numpad_visible = False
 
@@ -75,9 +78,9 @@ class VirtualKeyboard:
     def get_keys(self, frame_shape):
         height, width, _ = frame_shape
 
-        # While the quit modal is open, only its buttons exist
-        if self.quit_modal_open:
-            return self.get_quit_modal_keys(width, height)
+        # While a modal is open, only its buttons exist
+        if self.active_modal is not None:
+            return self.active_modal.get_keys(width, height)
 
         start_x = self.POSITION_X
         start_y = height - self.POSITION_Y
@@ -180,46 +183,16 @@ class VirtualKeyboard:
             "height": 70
         }
 
-    def get_quit_modal_box(self, width, height):
-        """The modal's rectangle (x1, y1, x2, y2), centered on screen."""
-
-        box_width, box_height = 560, 260
-        x1 = (width - box_width) // 2
-        y1 = (height - box_height) // 2
-
-        return x1, y1, x1 + box_width, y1 + box_height
-
-    def get_quit_modal_keys(self, width, height):
-        """CANCEL on the left, QUIT on the right, far apart."""
-
-        x1, y1, x2, y2 = self.get_quit_modal_box(width, height)
-        button_width, button_height = 180, 70
-        button_y = y2 - button_height - 40
-
-        return [
-            {
-                "label": self.QUIT_CANCEL,
-                "x": x1 + 50,
-                "y": button_y,
-                "width": button_width,
-                "height": button_height
-            },
-            {
-                "label": self.QUIT_CONFIRM,
-                "x": x2 - 50 - button_width,
-                "y": button_y,
-                "width": button_width,
-                "height": button_height
-            },
-        ]
-
-    def open_quit_modal(self):
-        self.quit_modal_open = True
+    def open_modal(self, modal):
+        self.active_modal = modal
         self.guard_next_press()
 
-    def close_quit_modal(self):
-        self.quit_modal_open = False
+    def close_modal(self):
+        self.active_modal = None
         self.guard_next_press()
+
+    def request_quit(self):
+        self.quit_requested = True
 
     def guard_next_press(self):
         """After the layout changes, don't let the same pinch or dwell
@@ -371,6 +344,15 @@ class VirtualKeyboard:
 
     def handle_key_action(self, key_label):
 
+        # Modal buttons: close the modal, then run the button's action
+        # (closing first lets an action open another modal)
+        if self.active_modal is not None:
+            if ConfirmModal.is_button(key_label):
+                modal = self.active_modal
+                self.close_modal()
+                modal.handle(key_label)
+            return
+
         match key_label:
             case self.CAPS:
                 self.caps_lock = not self.caps_lock
@@ -388,13 +370,7 @@ class VirtualKeyboard:
                 self.toggle_mode()
 
             case self.QUIT:
-                self.open_quit_modal()
-
-            case self.QUIT_CONFIRM:
-                self.quit_requested = True
-
-            case self.QUIT_CANCEL:
-                self.close_quit_modal()
+                self.open_modal(self.quit_modal)
 
             case self.NUMPAD:
                 self.numpad_visible = not self.numpad_visible
@@ -469,8 +445,8 @@ class VirtualKeyboard:
 
     def draw(self, frame, hovered_key=None):
 
-        if self.quit_modal_open:
-            self.draw_quit_modal_background(frame)
+        if self.active_modal is not None:
+            self.active_modal.draw_background(frame)
 
         for key in self.get_keys(frame.shape):
 
@@ -488,11 +464,12 @@ class VirtualKeyboard:
             elif hovered_key == key:
                 color = (0, 255, 255)
 
-            elif key["label"] in (self.QUIT, self.QUIT_CONFIRM):
+            elif key["label"] == self.QUIT:
                 color = (0, 0, 255)
 
             else:
-                color = (255, 255, 255)
+                # Keys may bring their own color (e.g. modal buttons)
+                color = key.get("color", (255, 255, 255))
 
             # Dwell progress: bar filling the hovered key
             progress = self.get_dwell_progress()
@@ -514,39 +491,13 @@ class VirtualKeyboard:
                 2
             )
 
-            self.draw_label(
-                frame, key, self.get_display_label(key["label"]), color
-            )
+            text = key.get("text") or self.get_display_label(key["label"])
+            self.draw_label(frame, key, text, color)
 
-        if not self.quit_modal_open:
+        if self.active_modal is None:
             self.draw_mode(frame)
 
         return frame
-
-    def draw_quit_modal_background(self, frame):
-        """Dim the screen and draw the modal box and its question."""
-
-        height, width, _ = frame.shape
-
-        # Dim everything behind the modal
-        frame[:] = (frame * 0.35).astype(frame.dtype)
-
-        x1, y1, x2, y2 = self.get_quit_modal_box(width, height)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 40, 40), cv2.FILLED)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 255, 255), 2)
-
-        title = "Close the app?"
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        (text_width, _), _ = cv2.getTextSize(title, font, 1.2, 3)
-        cv2.putText(
-            frame,
-            title,
-            ((x1 + x2 - text_width) // 2, y1 + 80),
-            font,
-            1.2,
-            (255, 255, 255),
-            3
-        )
 
     def get_display_label(self, label):
         """Letters follow CAPS: 'a' when off, 'A' when on."""
