@@ -13,12 +13,30 @@ class VirtualKeyboard:
     MODE = "MODE"
     QUIT = "QUIT"
     NUMPAD = "NUMPAD"
+    LANG = "LANG"
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
         MODE: "MODE (M)",
         QUIT: "X (Q)",
+        LANG: "EN/AR (L)",
     }
+
+    # Keyboard languages
+    ENGLISH = "EN"
+    ARABIC = "AR"
+
+    ENGLISH_ROWS = [
+        list("QWERTYUIOP[]"),
+        list("ASDFGHJKL;'"),
+        list("ZXCVBNM,./"),
+    ]
+
+    ARABIC_ROWS = [
+        list("ضصثقفغعهخحجد"),
+        list("شسيبلاتنمكط"),
+        ["ئ", "ء", "ؤ", "ر", "لا", "ا", "ى", "ة", "و", "ز", "ظ"],
+    ]
 
     # Activation modes
     PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
@@ -60,14 +78,17 @@ class VirtualKeyboard:
         self.dwell_fired = False
         self.last_hovered_label = None
 
+        # Active (pressed) effect
+        self.press_flash_time = 0.2  # Keep a pressed key filled 200 ms
+        self.pressed_key = None
+        self.pressed_time = None
+
         self.POSITION_X = position_x 
         self.POSITION_Y = position_y 
 
-        self.rows = [
-            list("QWERTYUIOP"),
-            list("ASDFGHJKL"),
-            list("ZXCVBNM")
-        ]
+        # Current keyboard language
+        self.language = self.ENGLISH
+        self.rows = self.ENGLISH_ROWS
 
         self.numpad_rows = [
             list("789"),
@@ -142,15 +163,21 @@ class VirtualKeyboard:
 
 
     def get_action_bar_keys(self, start_x, start_y):
-        """MODE and NUMPAD, centered above the letter rows."""
+        """MODE, EN/AR and NUMPAD, centered above the letter rows."""
 
         bar_keys = [
             (self.MODE, 160),
+            (self.LANG, 160),
             (self.NUMPAD, 160),
         ]
 
+        # Center over the widest layout, so the bar doesn't move when
+        # switching language (the finger is still on EN/AR)
+        longest_row = max(
+            len(rows[0]) for rows in (self.ENGLISH_ROWS, self.ARABIC_ROWS)
+        )
         keyboard_width = (
-            len(self.rows[0]) * (self.key_width + self.gap) - self.gap
+            longest_row * (self.key_width + self.gap) - self.gap
         )
         bar_width = (
             sum(key_width for _, key_width in bar_keys)
@@ -273,7 +300,7 @@ class VirtualKeyboard:
 
         if current_time - self.dwell_start_time >= self.dwell_time:
             self.dwell_fired = True
-            self.handle_key_action(key_label)
+            self.press(key)
 
     def get_dwell_progress(self):
         """Dwell progress for the hovered key, from 0 to 1."""
@@ -287,6 +314,25 @@ class VirtualKeyboard:
 
         elapsed = time.monotonic() - self.dwell_start_time
         return min(1.0, elapsed / self.dwell_time)
+
+    def toggle_language(self):
+
+        if self.language == self.ENGLISH:
+            self.language = self.ARABIC
+            self.rows = self.ARABIC_ROWS
+        else:
+            self.language = self.ENGLISH
+            self.rows = self.ENGLISH_ROWS
+
+        print(f"Keyboard language: {self.language}")
+
+        # Don't let the same pinch or dwell switch the language back
+        self.wait_for_release = True
+        self.current_key = None
+        self.next_repeat_time = None
+        self.dwell_key = self.last_hovered_label
+        self.dwell_start_time = time.monotonic()
+        self.dwell_fired = True
 
     def toggle_mode(self):
 
@@ -325,7 +371,7 @@ class VirtualKeyboard:
 
             self.current_key = key_label
 
-            self.handle_key_action(key_label)
+            self.press(key)
 
             self.next_repeat_time = (
                 current_time + self.initial_delay
@@ -335,12 +381,33 @@ class VirtualKeyboard:
 
         if current_time >= self.next_repeat_time:
 
-            self.handle_key_action(key_label)
+            self.press(key)
 
             self.next_repeat_time = (
                 current_time + self.repeat_interval
             )
 
+
+    def press(self, key):
+        """Press a key: remember it for the active effect, then act."""
+
+        self.pressed_key = key
+        self.pressed_time = time.monotonic()
+        self.handle_key_action(key["label"])
+
+    def is_key_active(self, key):
+        """Pressed just now, or still held with a pinch."""
+
+        if self.pressed_key is None or key != self.pressed_key:
+            return False
+
+        if time.monotonic() - self.pressed_time < self.press_flash_time:
+            return True
+
+        return (
+            self.mode == self.PINCH_MODE
+            and self.current_key == key["label"]
+        )
 
     def handle_key_action(self, key_label):
 
@@ -374,6 +441,9 @@ class VirtualKeyboard:
 
             case self.NUMPAD:
                 self.numpad_visible = not self.numpad_visible
+
+            case self.LANG:
+                self.toggle_language()
 
             case _:
                 character = (
@@ -455,6 +525,23 @@ class VirtualKeyboard:
             width = key["width"]
             height = key["height"]
 
+            # Active (pressed) effect: filled key, slightly pushed in
+            if self.is_key_active(key):
+                inset = 4
+                cv2.rectangle(
+                    frame,
+                    (x + inset, y + inset),
+                    (x + width - inset, y + height - inset),
+                    (0, 255, 255),
+                    cv2.FILLED
+                )
+                text = (
+                    key.get("text")
+                    or self.get_display_label(key["label"])
+                )
+                self.draw_label(frame, key, text, (40, 40, 40))
+                continue
+
             if (
                 (key["label"] == self.CAPS and self.caps_lock)
                 or (key["label"] == self.NUMPAD and self.numpad_visible)
@@ -495,7 +582,8 @@ class VirtualKeyboard:
             self.draw_label(frame, key, text, color)
 
         if self.active_modal is None:
-            self.draw_mode(frame)
+            mode_right = self.draw_mode(frame)
+            self.draw_language(frame, mode_right + self.gap)
 
         return frame
 
@@ -530,19 +618,35 @@ class VirtualKeyboard:
             frame, text, (text_x, text_y), font, scale, color, thickness
         )
 
-    def draw_mode(self, frame):
+    def draw_status_box(self, frame, text, x):
+        """A black label box under the text area; returns its right edge."""
 
-        cv2.rectangle(frame, (50, 110), (400, 145), (0, 0, 0), cv2.FILLED)
+        (text_width, _), _ = cv2.getTextSize(
+            text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
+        )
+        right = x + text_width + 20
+
+        cv2.rectangle(frame, (x, 110), (right, 145), (0, 0, 0), cv2.FILLED)
         cv2.putText(
             frame,
-            f"Mode: {self.mode} (M to toggle)",
-            (60, 135),
+            text,
+            (x + 10, 135),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 255),
             2
         )
-    
+
+        return right
+
+    def draw_mode(self, frame):
+        return self.draw_status_box(frame, f"Mode: {self.mode} (M)", 50)
+
+    def draw_language(self, frame, x):
+        return self.draw_status_box(
+            frame, f"Language: {self.language} (L)", x
+        )
+
     def press_key(self, key):
 
         if key is None:

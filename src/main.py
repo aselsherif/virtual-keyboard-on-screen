@@ -48,12 +48,6 @@ def main():
                 timestamp_ms
             )
 
-            # Draw landmarks
-            tracker.draw_landmarks(
-                frame,
-                results
-            )
-
             # Get index fingertip position
             finger_position = tracker.get_index_finger_position(
                 results,
@@ -79,7 +73,13 @@ def main():
             keyboard.draw_text_area(frame)
             keyboard.draw(frame, hovered_key)
 
-            # Draw virtual cursor last, so it stays visible over the modal
+            # Draw the hand (and the thumb dot) and the cursor last,
+            # so they stay visible over the keyboard and any modal
+            tracker.draw_landmarks(
+                frame,
+                results
+            )
+
             if finger_position:
 
                 x, y = finger_position
@@ -112,8 +112,12 @@ def main():
                 break
 
             # Toggle PINCH / DWELL from the laptop keyboard
-            if key == ord("m"):
+            if key in (ord("m"), ord("M")):
                 keyboard.toggle_mode()
+
+            # Toggle English / Arabic from the laptop keyboard
+            if key in (ord("l"), ord("L")):
+                keyboard.toggle_language()
 
     finally:
         tracker.close()
