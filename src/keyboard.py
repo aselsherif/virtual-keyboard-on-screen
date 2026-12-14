@@ -3,6 +3,7 @@ import cv2
 import time
 import unicodedata
 
+from depth_press import DepthReading
 from modal import ConfirmModal
 
 class VirtualKeyboard:
@@ -42,6 +43,10 @@ class VirtualKeyboard:
     # Activation modes
     PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
     DWELL_MODE = "DWELL"  # Hold the finger on a key to press
+    DEPTH_MODE = "DEPTH"  # Push the fingertip toward the camera to press
+
+    # Order of the modes when pressing MODE (or M)
+    MODES = (PINCH_MODE, DWELL_MODE, DEPTH_MODE)
 
     def __init__(self, position_x=100, position_y=300):
         self.key_width = 60
@@ -78,6 +83,12 @@ class VirtualKeyboard:
         self.dwell_start_time = None
         self.dwell_fired = False
         self.last_hovered_label = None
+
+        # Depth state: the latest reading, and the key the finger was on
+        # before the push started (the push moves the cursor a little)
+        self.depth = DepthReading()
+        self.depth_was_pressed = False
+        self.ready_key = None
 
         # Active (pressed) effect
         self.press_flash_time = 0.2  # Keep a pressed key filled 200 ms
@@ -226,10 +237,11 @@ class VirtualKeyboard:
         """After the layout changes, don't let the same pinch or dwell
         press whatever key is now under the finger."""
 
-        # Pinch: wait until the current pinch is released
+        # Pinch / depth: wait until the current press is released
         self.wait_for_release = True
         self.current_key = None
         self.next_repeat_time = None
+        self.ready_key = None
 
         # Dwell: the finger must move to a key first
         self.dwell_key = None
@@ -273,15 +285,41 @@ class VirtualKeyboard:
 
         return keys
 
-    def update(self, key, is_pinching):
-        """Press keys using the current activation mode."""
+    def update(self, key, is_pinching, depth=None):
+        """Press keys using the current activation mode.
+
+        depth is the DepthReading for this frame (used in DEPTH mode).
+        """
 
         self.last_hovered_label = key["label"] if key else None
+        self.depth = depth if depth is not None else DepthReading()
 
         if self.mode == self.DWELL_MODE:
             self.update_dwell(key)
+        elif self.mode == self.DEPTH_MODE:
+            self.update_depth(key, self.depth)
         else:
             self.update_key_press(key, is_pinching)
+
+    def update_depth(self, key, depth):
+        """One key per push: press when the fingertip goes in, then
+        wait for it to come back out."""
+
+        # Remember the key under the finger while it isn't pushing, and
+        # press that one: pushing moves the cursor, often to the key below
+        if depth.resting:
+            self.ready_key = key
+
+        just_pressed = depth.pressed and not self.depth_was_pressed
+        self.depth_was_pressed = depth.pressed
+
+        if self.wait_for_release:
+            if not depth.pressed:
+                self.wait_for_release = False
+            return
+
+        if just_pressed and self.ready_key is not None:
+            self.press(self.ready_key)
 
     def update_dwell(self, key):
 
@@ -302,6 +340,17 @@ class VirtualKeyboard:
         if current_time - self.dwell_start_time >= self.dwell_time:
             self.dwell_fired = True
             self.press(key)
+
+    def get_press_progress(self):
+        """Progress bar for the hovered key, from 0 to 1: the dwell
+        timer, or how far the finger is pushed in DEPTH mode."""
+
+        if self.mode == self.DEPTH_MODE:
+            if self.depth.pressed or self.wait_for_release:
+                return 0.0
+            return self.depth.progress
+
+        return self.get_dwell_progress()
 
     def get_dwell_progress(self):
         """Dwell progress for the hovered key, from 0 to 1."""
@@ -327,8 +376,9 @@ class VirtualKeyboard:
 
         print(f"Keyboard language: {self.language}")
 
-        # Don't let the same pinch or dwell switch the language back
+        # Don't let the same pinch, push or dwell switch the language back
         self.wait_for_release = True
+        self.ready_key = None
         self.current_key = None
         self.next_repeat_time = None
         self.dwell_key = self.last_hovered_label
@@ -337,14 +387,15 @@ class VirtualKeyboard:
 
     def toggle_mode(self):
 
-        if self.mode == self.PINCH_MODE:
-            self.mode = self.DWELL_MODE
-        else:
-            self.mode = self.PINCH_MODE
+        next_index = (self.MODES.index(self.mode) + 1) % len(self.MODES)
+        self.mode = self.MODES[next_index]
 
-        # Reset pinch state
+        # Reset pinch / depth state. A finger that is still pinching or
+        # pushed in must be released before it can press in the new mode
         self.current_key = None
         self.next_repeat_time = None
+        self.wait_for_release = True
+        self.ready_key = None
 
         # The key under the finger (e.g. MODE itself) must be left
         # before it can be pressed in dwell mode
@@ -404,6 +455,9 @@ class VirtualKeyboard:
 
         if time.monotonic() - self.pressed_time < self.press_flash_time:
             return True
+
+        if self.mode == self.DEPTH_MODE:
+            return self.depth.pressed
 
         return (
             self.mode == self.PINCH_MODE
@@ -560,7 +614,7 @@ class VirtualKeyboard:
                 color = key.get("color", (255, 255, 255))
 
             # Dwell progress: bar filling the hovered key
-            progress = self.get_dwell_progress()
+            progress = self.get_press_progress()
 
             if hovered_key == key and progress > 0:
                 cv2.rectangle(
@@ -641,7 +695,20 @@ class VirtualKeyboard:
         return right
 
     def draw_mode(self, frame):
-        return self.draw_status_box(frame, f"Mode: {self.mode} (M)", 50)
+        text = f"Mode: {self.mode} (M)"
+
+        # Live values, to help tune the thresholds: how much closer the
+        # fingertip just got, and its distance from the camera
+        if self.mode == self.DEPTH_MODE:
+            if self.depth.distance is None:
+                text += "  Push: --  Distance: --"
+            else:
+                text += (
+                    f"  Push: {self.depth.push:.1f} cm"
+                    f"  Distance: {self.depth.distance:.0f} cm"
+                )
+
+        return self.draw_status_box(frame, text, 50)
 
     def draw_language(self, frame, x):
         return self.draw_status_box(
