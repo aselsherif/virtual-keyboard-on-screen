@@ -48,19 +48,38 @@ def main():
                 timestamp_ms
             )
 
-            # Draw landmarks
-            tracker.draw_landmarks(
-                frame,
-                results
-            )
-
             # Get index fingertip position
             finger_position = tracker.get_index_finger_position(
                 results,
                 frame.shape
             )
 
-            # Draw virtual cursor
+            hovered_key = keyboard.get_hovered_key(
+                finger_position,
+                frame.shape
+            )
+
+            is_pinching = tracker.is_pinching(
+                results,
+                frame.shape
+            )
+
+            keyboard.update(
+                hovered_key,
+                is_pinching
+            )
+
+            # Text area first, so a modal can dim it
+            keyboard.draw_text_area(frame)
+            keyboard.draw(frame, hovered_key)
+
+            # Draw the hand (and the thumb dot) and the cursor last,
+            # so they stay visible over the keyboard and any modal
+            tracker.draw_landmarks(
+                frame,
+                results
+            )
+
             if finger_position:
 
                 x, y = finger_position
@@ -83,35 +102,22 @@ def main():
                     2
                 )
 
-            hovered_key = keyboard.get_hovered_key(
-                finger_position,
-                frame.shape
-            )
-
-            keyboard.draw(frame, hovered_key)
-            is_pinching = tracker.is_pinching(
-                results,
-                frame.shape
-            )
-
-            keyboard.update(
-                hovered_key,
-                is_pinching
-            )
-        
-            keyboard.draw_text_area(frame)
             # Display the video feed
             cv2.imshow("Virtual Keyboard - Webcam", frame)
 
-            # Exit when the user presses 'q'
+            # Exit with 'q' or the X (Q) key on the virtual keyboard
             key = cv2.waitKey(1) & 0xFF
 
-            if key == ord("q"):
+            if key == ord("q") or keyboard.quit_requested:
                 break
 
             # Toggle PINCH / DWELL from the laptop keyboard
-            if key == ord("m"):
+            if key in (ord("m"), ord("M")):
                 keyboard.toggle_mode()
+
+            # Toggle English / Arabic from the laptop keyboard
+            if key in (ord("l"), ord("L")):
+                keyboard.toggle_language()
 
     finally:
         tracker.close()
