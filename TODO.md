@@ -14,24 +14,26 @@ Our guide for the rest of the project. Tick items as they're done
 
 🔴 Add a third activation mode next to PINCH and DWELL.
 
-- [x] Bring the depth logic in from `feat/arabic-keyboard` (commit
+- [ ] Bring the depth logic in from `feat/arabic-keyboard` (commit
       `289c090`, `HandTracker.is_pressing`). Add it as a **third mode**
       (PINCH → DWELL → DEPTH) instead of replacing PINCH, as that commit
       does.
-- [x] Make the detection reliable. The fingertip-vs-knuckle depth barely
-      moved (about 0.2 cm), so DEPTH now uses the fingertip's real
-      distance from the camera (`cv2.solvePnP`, `src/hand_distance.py`)
-      and presses on a quick movement: 2 cm closer within 0.4 s
-      (`src/depth_press.py`).
-- [x] Press the key the finger was on **before** it moved, so the press
+- [ ] Make the detection reliable. The current version compares the
+      fingertip's `z` between two frames, and `z` is relative to the
+      wrist and noisy. Consider:
+  - smoothing `z` over a few frames
+  - using the 3D world landmarks
+  - the finger-bend "air tap" from
+    [docs/press-mode-plan.md](docs/press-mode-plan.md)
+- [ ] Press the key the finger was on **before** it moved, so the press
       doesn't land on the key below.
-- [x] Show the depth value on screen to help tune the threshold.
-- [x] Use the same "release first" protection as PINCH after layout
+- [ ] Show the depth value on screen to help tune the threshold.
+- [ ] Use the same "release first" protection as PINCH after layout
       changes.
-- [ ] Tune `press_threshold` / `release_threshold` / `window` on real
-      hands with the webcam (start values: 2.0 cm / 1.0 cm / 0.4 s),
-      using the on-screen `Push` and `Distance`. If it's still unreliable,
-      train a small press classifier on landmark sequences.
+
+> An experimental, not stable version (camera distance with
+> `cv2.solvePnP`) is on the `feat/depth-mode` branch. It was taken off
+> `main` because presses were weak and unreliable.
 
 ### ✋ Varying hand sizes
 
