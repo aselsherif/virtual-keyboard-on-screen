@@ -1,6 +1,7 @@
 import cv2
 import time
 
+from depth_press import DepthPressDetector
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
 
@@ -26,6 +27,7 @@ def main():
     
     tracker = HandTracker(mark_pinch=True)
     keyboard = VirtualKeyboard(position_x=100, position_y=500)
+    depth_detector = DepthPressDetector()
 
     try: 
         # Main loop
@@ -64,9 +66,16 @@ def main():
                 frame.shape
             )
 
+            # Run every frame, even in other modes, so DEPTH is ready
+            # as soon as it's switched on
+            depth = depth_detector.update(
+                tracker.get_fingertip_distance(results, frame.shape)
+            )
+
             keyboard.update(
                 hovered_key,
-                is_pinching
+                is_pinching,
+                depth
             )
 
             # Text area first, so a modal can dim it
@@ -111,7 +120,7 @@ def main():
             if key == ord("q") or keyboard.quit_requested:
                 break
 
-            # Toggle PINCH / DWELL from the laptop keyboard
+            # Cycle PINCH -> DWELL -> DEPTH from the laptop keyboard
             if key in (ord("m"), ord("M")):
                 keyboard.toggle_mode()
 

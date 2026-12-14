@@ -14,9 +14,11 @@ draw the keyboard. No custom dataset or training is needed.
   MediaPipe model.
 - ⌨️ **On-screen QWERTY keyboard** with `SPACE`, `BKSP` (backspace), `CLEAR`,
   `CAPS` and `MODE` keys.
-- 🖐️ **Two ways to press a key**, switchable at any time:
+- 🖐️ **Three ways to press a key**, switchable at any time:
   - 🤏 **PINCH**: point at a key, then pinch your thumb and index finger.
   - ⏳ **DWELL**: hold your finger still on a key until it fills up.
+  - 👆 **DEPTH** ⚠️ *experimental, not stable*: point at a key, then push your
+    hand toward the camera.
 - 🔁 **Key repeat**: keep pinching on a key to type it repeatedly.
 - 👀 **Visual feedback**: hand skeleton, fingertip cursor, highlighted key under
   the finger, dwell progress bar and the current mode.
@@ -120,12 +122,33 @@ it turns yellow.
 | Stay on the same key | Nothing more; each key types once |
 | Move off the key and back | The key can be typed again |
 
+### 👆 DEPTH mode (⚠️ experimental, not stable)
+
+> ⚠️ **Not stable yet.** In testing, presses were weak and unreliable: many
+> pushes didn't register, and the readings jump around. Use PINCH or DWELL
+> for real typing. DEPTH is kept so it can be improved later.
+
+| Action | Result |
+|---|---|
+| Point at a key, then quickly push your hand about 3 cm toward the camera | A yellow bar fills the key as you push; at 2 cm closer the key is typed |
+| Stay pushed in | Nothing more; each push types once |
+| Pull back about 1 cm, then push again | The key is typed again |
+| Slowly lean in or sit closer | Nothing: a press has to be quick (within 0.4 s) |
+
+The app measures the fingertip's real distance from the camera every frame
+(`cv2.solvePnP` on MediaPipe's 3D hand shape and its on-screen points), so it
+works with any hand size and at any distance. The key typed is the one the
+finger was on **before** the push, so a push that drifts onto the key below
+still types the right key. `Push` (how much closer the fingertip just got)
+and `Distance` (from the camera) are shown next to the mode, to help tune
+the thresholds.
+
 ### 🎛️ Switching modes and other controls
 
 | Control | Action |
 |---|---|
-| `MODE` key on the virtual keyboard | Switch between PINCH and DWELL |
-| `M` on your computer keyboard | Switch between PINCH and DWELL |
+| `MODE` key on the virtual keyboard | Cycle PINCH → DWELL → DEPTH |
+| `M` on your computer keyboard | Cycle PINCH → DWELL → DEPTH |
 | `CAPS` | Toggle upper / lower case (on by default; green when on) |
 | `BKSP` | Delete the last character |
 | `CLEAR` | Delete all text |
@@ -142,8 +165,11 @@ virtual-keyboard/
 │   └── hand_landmarker.task   # Pretrained MediaPipe hand model
 ├── src/
 │   ├── main.py                # Webcam loop: capture, detect, draw, display
-│   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch
+│   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch, distance
+│   ├── hand_distance.py       # Fingertip distance from the camera (solvePnP)
+│   ├── depth_press.py         # Distance -> pressed / released (DEPTH mode)
 │   └── keyboard.py            # Keyboard layout, modes, key presses, drawing
+├── tests/                     # Unit tests (no webcam needed)
 ├── docs/
 │   └── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
 ├── setup.sh                   # Install dependencies with uv
@@ -164,6 +190,9 @@ Settings are currently set in code:
 | Pinch threshold | `hand_tracker.py`, `is_pinching(threshold=…)` | 20 px | Max thumb–index distance that counts as a pinch |
 | Repeat delay / interval | `keyboard.py`, `initial_delay`, `repeat_interval` | 1.0 s / 0.2 s | Key repeat while pinching |
 | Dwell time | `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
+| Depth press / release | `depth_press.py`, `press_threshold`, `release_threshold` | 2.0 / 1.0 cm | How much closer to press, and how far back to release |
+| Depth push speed | `depth_press.py`, `window` | 0.4 s | The push must happen within this time; slower movement is ignored |
+| Depth smoothing | `depth_press.py`, `smoothing` | 0.5 | Higher reacts faster but is noisier |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
 | Number of hands | `hand_tracker.py`, `max_hands` | 1 | Only the first hand is used for typing |
 
@@ -177,11 +206,16 @@ Settings are currently set in code:
 - 🤏 **Pinches are not detected, or fire too easily**: the pinch threshold is in
   pixels, so it depends on how far your hand is from the camera. Move closer
   or farther, or adjust `threshold` in `is_pinching`.
+- 👆 **DEPTH presses are missed, or fire while just pointing**: watch the
+  `Push` value next to the mode while you push, then lower or raise
+  `press_threshold` in `depth_press.py`.
 - 🙈 **Hand not detected**: use even lighting, keep your whole hand in the
   frame, and avoid busy backgrounds.
 
 ## ⚠️ Known limitations
 
+- DEPTH mode is experimental and not stable: a single webcam can only
+  estimate depth, so presses are weak and often missed.
 - The pinch threshold is a fixed pixel distance, so it depends on hand size
   and distance from the camera.
 - There is no calibration step yet.
@@ -196,6 +230,12 @@ Settings are currently set in code:
 - 🎯 Calibration for different hand sizes and distances.
 - 🔢 Numbers, punctuation and Enter.
 - 📈 Cursor smoothing and an FPS / latency display.
+
+## 🧪 Tests
+
+```bash
+uv run python -m unittest discover tests
+```
 
 ## 🧰 Built with
 
