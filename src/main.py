@@ -75,7 +75,7 @@ def main():
                 is_pinching
             )
 
-            # Text area first, so the quit modal can dim it
+            # Text area first, so a modal can dim it
             keyboard.draw_text_area(frame)
             keyboard.draw(frame, hovered_key)
 
