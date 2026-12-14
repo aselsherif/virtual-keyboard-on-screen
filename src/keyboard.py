@@ -1,6 +1,7 @@
 
 import cv2
 import time
+import unicodedata
 
 from modal import ConfirmModal
 
@@ -668,13 +669,59 @@ class VirtualKeyboard:
             2
         )
 
-        cv2.putText(
-            frame,
-            self.typed_text,
-            (65, 75),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1,
-            (0, 0, 0),
-            2
-        )
+        # Start from the right when the text starts with an Arabic letter
+        padding = 15
+        font = cv2.FONT_HERSHEY_SIMPLEX
+
+        if not self.is_right_to_left(self.typed_text):
+            cv2.putText(
+                frame, self.typed_text, (50 + padding, 75),
+                font, 1, (0, 0, 0), 2
+            )
+            return
+
+        # Right-to-left. OpenCV orders text by its first character, so
+        # leading digits/symbols (e.g. "12 مرحبا") would flip the line
+        # to left-to-right. Draw them separately at the far right, where
+        # they belong in Arabic text, and the rest to their left.
+        first_letter = self.first_letter_index(self.typed_text)
+        leading = self.typed_text[:first_letter]
+        rest = self.typed_text[first_letter:]
+
+        # Mirror the order of the leading words: "12 " -> " 12"
+        leading = " ".join(reversed(leading.split(" ")))
+
+        right = text_area_right - padding
+
+        for part in (leading, rest):
+            if not part:
+                continue
+
+            (part_width, _), _ = cv2.getTextSize(part, font, 1, 2)
+            right -= part_width
+            cv2.putText(
+                frame, part, (right, 75), font, 1, (0, 0, 0), 2
+            )
+
+    @staticmethod
+    def first_letter_index(text):
+        """Index of the first letter, skipping spaces, digits and
+        punctuation (len(text) if there is none)."""
+
+        for index, character in enumerate(text):
+            if unicodedata.bidirectional(character) in ("L", "R", "AL"):
+                return index
+
+        return len(text)
+
+    @classmethod
+    def is_right_to_left(cls, text):
+        """True if the first letter is a right-to-left one, like Arabic."""
+
+        index = cls.first_letter_index(text)
+
+        if index == len(text):
+            return False
+
+        return unicodedata.bidirectional(text[index]) in ("R", "AL")
 
