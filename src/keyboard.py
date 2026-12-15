@@ -43,13 +43,15 @@ class VirtualKeyboard:
     PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
     DWELL_MODE = "DWELL"  # Hold the finger on a key to press
 
-    def __init__(self, position_x=100, position_y=300):
+    def __init__(self, position_x=100, position_y=300, show_quit_key=True):
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
         self.typed_text = ""
         self.caps_lock = False  # Lowercase by default
         self.quit_requested = False
+        # The web app has no window to close, so it hides X (Q)
+        self.show_quit_key = show_quit_key
 
         # Confirmation modals (only one can be open at a time)
         self.active_modal = None
@@ -159,7 +161,8 @@ class VirtualKeyboard:
             keys.extend(self.get_numpad_keys(width, start_y))
 
         keys.extend(self.get_action_bar_keys(start_x, start_y))
-        keys.append(self.get_quit_key(width))
+        if self.show_quit_key:
+            keys.append(self.get_quit_key(width))
         return keys
 
 
