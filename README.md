@@ -129,7 +129,9 @@ because the keyboard is laid out in pixels for that width.
 ### ☁️ Deploy (Streamlit Community Cloud)
 
 1. Push the branch to GitHub and create an app with **main file
-   `src/streamlit_app.py`** and **Python 3.13**.
+   `src/streamlit_app.py`**. Under **Advanced settings**, pick
+   **Python 3.13**: the default is 3.12, which this project doesn't
+   support.
 2. Dependencies come from `src/requirements.txt` (next to the entry
    point). System libraries that OpenCV needs on Linux come from
    `packages.txt`.
