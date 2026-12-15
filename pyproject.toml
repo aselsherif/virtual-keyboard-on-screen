@@ -8,3 +8,9 @@ dependencies = [
     "opencv-python>=5.1.0.95",
     "pygame>=2.6.1",
 ]
+
+[project.optional-dependencies]
+web = [
+    "streamlit>=1.68.0",
+    "streamlit-webrtc>=0.79.1",
+]

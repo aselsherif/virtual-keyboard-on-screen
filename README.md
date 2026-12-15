@@ -92,11 +92,58 @@ or, without uv (from the project root, with the virtual environment active):
 python src/main.py
 ```
 
-Run it from the project root: the model path `models/hand_landmarker.task`
-is relative.
+The model path is resolved from the source files, so you can start it
+from any folder.
 
 🔐 On macOS, the first run asks for camera access for your terminal app. Allow
 it, then start the app again.
+
+## 🌐 Web version (Streamlit)
+
+The same keyboard also runs in the browser. Your browser streams the webcam
+to a Streamlit app with WebRTC (`streamlit-webrtc`). Each frame goes through
+the same code as the desktop app (`src/pipeline.py`), and the drawn frame is
+streamed back.
+
+### ▶️ Run locally
+
+```bash
+uv sync --extra web
+./run_web.sh
+```
+
+Then open http://localhost:8501, press **START** and allow camera access.
+Browsers only allow the camera on `localhost` or over HTTPS.
+
+Differences from the desktop app:
+
+| Desktop | Web |
+|---|---|
+| `M` / `L` on the laptop keyboard | **Toggle PINCH / DWELL** / **Toggle EN / AR** buttons in the sidebar |
+| `X (Q)` key and `Q` to quit | Hidden; close the tab or press **STOP** |
+| Text shown only on the video | Also shown under the video, with a copy button |
+
+Browsers often send 640×480. The app scales every frame to 1280 px wide,
+because the keyboard is laid out in pixels for that width.
+
+### ☁️ Deploy (Streamlit Community Cloud)
+
+1. Push the branch to GitHub and create an app with **main file
+   `src/streamlit_app.py`**. Under **Advanced settings**, pick
+   **Python 3.13**: the default is 3.12, which this project doesn't
+   support.
+2. Dependencies come from `src/requirements.txt` (next to the entry
+   point). System libraries that OpenCV needs on Linux come from
+   `packages.txt`.
+3. **Add a TURN server.** On localhost the browser connects to the app
+   directly. Once deployed, most networks block that, and the video stays
+   black. Get TURN credentials from a provider (Twilio, Metered, …) and
+   paste them into the app's **Secrets** in the format of
+   `.streamlit/secrets.toml.example`.
+
+Every frame goes from the browser to the server and back, so expect some
+lag on a free host. DWELL mode copes with it better than PINCH with key
+repeat.
 
 ## ✍️ How to type
 
@@ -141,13 +188,18 @@ virtual-keyboard/
 ├── models/
 │   └── hand_landmarker.task   # Pretrained MediaPipe hand model
 ├── src/
-│   ├── main.py                # Webcam loop: capture, detect, draw, display
+│   ├── main.py                # Desktop app: webcam loop and window
+│   ├── streamlit_app.py       # Web app: browser webcam over WebRTC
+│   ├── pipeline.py            # Per-frame logic shared by both apps
+│   ├── requirements.txt       # Dependencies for the web app (deploys)
 │   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch
 │   └── keyboard.py            # Keyboard layout, modes, key presses, drawing
 ├── docs/
 │   └── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
 ├── setup.sh                   # Install dependencies with uv
-├── run.sh                     # Start the app with uv
+├── run.sh                     # Start the desktop app with uv
+├── run_web.sh                 # Start the web app with uv
+├── packages.txt               # Linux system libraries for deploys
 ├── pyproject.toml             # Project and dependency definition
 ├── uv.lock                    # Locked dependency versions
 └── requirements.txt           # Dependencies for plain pip
@@ -199,6 +251,7 @@ Settings are currently set in code:
 
 ## 🧰 Built with
 
+- 🌐 [Streamlit](https://streamlit.io/) and [streamlit-webrtc](https://github.com/whitphx/streamlit-webrtc)
 - 🖐️ [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
 - 👁️ [OpenCV](https://opencv.org/)
 - ⚡ [uv](https://docs.astral.sh/uv/)

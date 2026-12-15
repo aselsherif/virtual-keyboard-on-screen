@@ -1,7 +1,14 @@
 
 import cv2
 import math
+from pathlib import Path
+
 import mediapipe as mp
+
+# Resolved from this file, so the app works from any working directory
+DEFAULT_MODEL_PATH = (
+    Path(__file__).resolve().parent.parent / "models" / "hand_landmarker.task"
+)
 
 
 class HandTracker:
@@ -20,7 +27,7 @@ class HandTracker:
 
     def __init__(
         self,
-        model_path="models/hand_landmarker.task",
+        model_path=DEFAULT_MODEL_PATH,
         max_hands=1,
         detection_confidence=0.7,
         presence_confidence=0.7,
@@ -35,7 +42,7 @@ class HandTracker:
         # Configure the hand landmarker
         options = self.vision.HandLandmarkerOptions(
             base_options=self.base_options(
-                model_asset_path=model_path
+                model_asset_path=str(model_path)
             ),
             running_mode=self.vision.RunningMode.VIDEO,
             num_hands=max_hands,
