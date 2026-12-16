@@ -2,6 +2,7 @@ import cv2
 
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
+from performance import PerformanceTracker
 from pipeline import FrameStatusTracker, process_frame
 
 def main():
@@ -27,6 +28,7 @@ def main():
     tracker = HandTracker(mark_pinch=True)
     keyboard = VirtualKeyboard(position_x=100, position_y=500)
     status_tracker = FrameStatusTracker()
+    metrics = PerformanceTracker()
 
     try: 
         # Main loop
@@ -37,7 +39,13 @@ def main():
                 print("Error: Could not read frame")
                 break
             
-            frame = process_frame(frame, tracker, keyboard, status_tracker)
+            frame = process_frame(
+                frame,
+                tracker,
+                keyboard,
+                status_tracker=status_tracker,
+                metrics=metrics,
+            )
 
             # Display the video feed
             cv2.imshow("Virtual Keyboard - Webcam", frame)

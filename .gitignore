@@ -9,3 +9,6 @@ __pycache__/
 
 # Claude Code local settings (e.g. launch.json for the browser preview)
 .claude/
+
+# Performance metrics log
+performance.log
