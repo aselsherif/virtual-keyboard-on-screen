@@ -49,6 +49,7 @@ class VirtualKeyboard:
     # Activation modes
     PINCH_MODE = "PINCH"  # Point at a key, then pinch to press
     DWELL_MODE = "DWELL"  # Hold the finger on a key to press
+    DEPTH_MODE = "DEPTH"  # Move index finger toward camera to press
 
     def __init__(self, position_x=100, position_y=300, show_quit_key=True):
         self.key_width = 60
@@ -86,6 +87,9 @@ class VirtualKeyboard:
 
         # Activation mode
         self.mode = self.PINCH_MODE
+        # Depth mode state (press event handled in update()).
+        self.depth_press_active = False
+        self.depth_pressed_key = None
 
         # Dwell settings and state
         self.dwell_time = 0.8  # Hold 800 ms on a key to press it
@@ -244,13 +248,15 @@ class VirtualKeyboard:
         self.quit_requested = True
 
     def guard_next_press(self):
-        """After the layout changes, don't let the same pinch or dwell
+        """After the layout changes, don't let the same pinch/dwell/depth
         press whatever key is now under the finger."""
 
-        # Pinch: wait until the current pinch is released
+        # Pinch/depth: wait until the current gesture is released.
         self.wait_for_release = True
         self.current_key = None
         self.next_repeat_time = None
+        self.depth_press_active = False
+        self.depth_pressed_key = None
 
         # Dwell: the finger must move to a key first
         self.dwell_key = None
@@ -294,13 +300,18 @@ class VirtualKeyboard:
 
         return keys
 
-    def update(self, key, is_pinching):
-        """Press keys using the current activation mode."""
+    def update(self, key, is_pinching=False, is_depth_press=False):
+        """Press keys using the current activation mode.
+
+        is_depth_press is a one-frame press event (not continuous hold).
+        """
 
         self.last_hovered_label = key["label"] if key else None
 
         if self.mode == self.DWELL_MODE:
             self.update_dwell(key)
+        elif self.mode == self.DEPTH_MODE:
+            self.update_depth_press(key, is_depth_press)
         else:
             self.update_key_press(key, is_pinching)
 
@@ -308,7 +319,8 @@ class VirtualKeyboard:
         """Keys that should repeat while a pinch is held.
 
         Control/layout keys are not repeatable to avoid accidental toggles
-        (e.g. SHIFT flipping while held).
+        (e.g. SHIFT flipping while held). Depth mode uses press events and does
+        not repeat while held.
         """
         return label not in {
             self.CAPS,
@@ -366,10 +378,12 @@ class VirtualKeyboard:
 
         print(f"Keyboard language: {self.language}")
 
-        # Don't let the same pinch or dwell switch the language back
+        # Don't let the same pinch/dwell/depth switch the language back.
         self.wait_for_release = True
         self.current_key = None
         self.next_repeat_time = None
+        self.depth_press_active = False
+        self.depth_pressed_key = None
         self.dwell_key = self.last_hovered_label
         self.dwell_start_time = time.monotonic()
         self.dwell_fired = True
@@ -378,18 +392,53 @@ class VirtualKeyboard:
 
         if self.mode == self.PINCH_MODE:
             self.mode = self.DWELL_MODE
+        elif self.mode == self.DWELL_MODE:
+            self.mode = self.DEPTH_MODE
         else:
             self.mode = self.PINCH_MODE
 
-        # Reset pinch state
+        # Reset transient activation state across all modes.
+        self.wait_for_release = True
         self.current_key = None
         self.next_repeat_time = None
+        self.depth_press_active = False
+        self.depth_pressed_key = None
 
         # The key under the finger (e.g. MODE itself) must be left
         # before it can be pressed in dwell mode
         self.dwell_key = self.last_hovered_label
         self.dwell_start_time = time.monotonic()
         self.dwell_fired = True
+
+    def update_depth_press(self, key, is_depth_press):
+        """Depth mode: one key per press event, then wait for release.
+
+        is_depth_press is emitted by HandTracker only on a released->pressed
+        transition. This prevents repeats while the finger stays forward.
+        """
+        if not is_depth_press:
+            return
+        if self.wait_for_release:
+            return
+        if key is None:
+            return
+        # Press the key currently hovered at press-event time.
+        self.press(key)
+        self.depth_press_active = True
+        self.depth_pressed_key = key
+
+    def sync_depth_release(self, is_pressed):
+        """Sync keyboard guard state with tracker depth release state."""
+        if self.mode != self.DEPTH_MODE:
+            return
+        if self.wait_for_release and not is_pressed:
+            self.wait_for_release = False
+        if not is_pressed:
+            self.depth_press_active = False
+            self.depth_pressed_key = None
+            # Keep PINCH-style state clean if mode was switched mid-press.
+            self.current_key = None
+            self.next_repeat_time = None
 
     def update_key_press(self, key, is_pinching):
 
@@ -745,6 +794,23 @@ class VirtualKeyboard:
 
     def draw_mode(self, frame):
         return self.draw_status_box(frame, f"Mode: {self.mode} (M)", 50)
+
+    def format_depth_debug(self, depth_state):
+        if not depth_state:
+            return "Depth: --"
+        if not depth_state.get("available"):
+            return "Depth: no hand"
+        z = depth_state.get("z")
+        baseline = depth_state.get("baseline_z")
+        delta = depth_state.get("delta")
+        state = depth_state.get("state", "released")
+        return f"Depth z:{z:+.3f} base:{baseline:+.3f} d:{delta:+.3f} {state}"
+
+    def draw_depth_debug(self, frame, depth_state, x=50, y=155):
+        """Show compact depth debug in DEPTH mode only."""
+        if self.mode != self.DEPTH_MODE or not depth_state:
+            return x
+        return self.draw_status_box(frame, self.format_depth_debug(depth_state), x, y=y)
 
     def draw_language(self, frame, x):
         return self.draw_status_box(

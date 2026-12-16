@@ -14,9 +14,10 @@ draw the keyboard. No custom dataset or training is needed.
   MediaPipe model.
 - ⌨️ **On-screen QWERTY keyboard** with `SPACE`, `BKSP` (backspace), `CLEAR`,
   `CAPS`, `SHIFT` (one-shot), `ENTER`, `COPY` and `MODE` keys.
-- 🖐️ **Two ways to press a key**, switchable at any time:
+- 🖐️ **Three ways to press a key**, switchable at any time:
   - 🤏 **PINCH**: point at a key, then pinch your thumb and index finger.
   - ⏳ **DWELL**: hold your finger still on a key until it fills up.
+  - 👆 **DEPTH**: move your index finger toward the camera to press the hovered key.
 - 🔁 **Key repeat**: keep pinching on a key to type it repeatedly.
 - 👀 **Visual feedback**: hand skeleton, fingertip cursor, highlighted key under
   the finger, dwell progress bar and the current mode.
@@ -191,12 +192,22 @@ it turns yellow.
 | Stay on the same key | Nothing more; each key types once |
 | Move off the key and back | The key can be typed again |
 
+### 👆 DEPTH mode (experimental)
+
+| Action | Result |
+|---|---|
+| Point at a key, then move your index fingertip slightly toward the camera | Presses the hovered key once |
+| Keep your finger forward | No repeat; one press per forward movement |
+| Pull your finger back to neutral | Releases the press so the next forward movement can press again |
+
+Depth uses MediaPipe index-fingertip landmark `z` (landmark 8), which is **relative** (hand/wrist-scaled), not a calibrated physical distance in cm. The detector keeps a smoothed baseline while released and triggers on a forward delta (`DEPTH_PRESS_DELTA`) with a lower release delta (`DEPTH_RELEASE_DELTA`) for hysteresis, plus stable-frame confirmation. While DEPTH mode is active the UI shows `z`, baseline, delta, and state (`released`/`pressed`) for tuning.
+
 ### 🎛️ Switching modes and other controls
 
 | Control | Action |
 |---|---|
-| `MODE` key on the virtual keyboard | Switch between PINCH and DWELL |
-| `M` on your computer keyboard | Switch between PINCH and DWELL |
+| `MODE` key on the virtual keyboard | Switch between PINCH, DWELL, and DEPTH |
+| `M` on your computer keyboard | Switch between PINCH, DWELL, and DEPTH |
 | `CAPS` | Toggle upper / lower case (on by default; green when on) |
 | `SHIFT` | One-shot: capitalizes only the next applicable English letter, then resets |
 | `ENTER` | Insert a new line |
@@ -254,6 +265,8 @@ Settings are currently set in code:
 | Pinch threshold | `hand_tracker.py`, `HandTracker.DEFAULT_PINCH_RATIO` / `is_pinching(threshold=…)` | 0.17 ratio | Max thumb–index distance / hand size (wrist to middle-finger knuckle) that counts as a pinch |
 | Reference palm width | `hand_tracker.py`, `HandTracker(reference_palm_width_px=…)` | 120 px | Normal apparent palm width (landmarks 5→17) used for the *relative* distance estimate |
 | Distance hint range | `hand_tracker.py`, `min_palm_width_ratio`, `max_palm_width_ratio` | 0.65 / 1.45 | Smoothed palm-width ratio range before "Move closer" / "Move back" hints |
+| Depth press/release delta | `hand_tracker.py`, `DEPTH_PRESS_DELTA` / `DEPTH_RELEASE_DELTA` | 0.035 / 0.015 | Forward/release z-delta (normalized MediaPipe units) for DEPTH press hysteresis |
+| Depth stable frames | `hand_tracker.py`, `DEPTH_STABLE_FRAMES` | 2 | Frames required to confirm press/release |
 | Repeat delay / interval | `keyboard.py`, `initial_delay`, `repeat_interval` | 1.0 s / 0.2 s | Key repeat while pinching |
 | Dwell time | `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
