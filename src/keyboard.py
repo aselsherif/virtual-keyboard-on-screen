@@ -4,6 +4,7 @@ import time
 import unicodedata
 
 from modal import ConfirmModal
+from clipboard import ClipboardError, copy_text
 
 class VirtualKeyboard:
 
@@ -11,16 +12,22 @@ class VirtualKeyboard:
     SPACE = "SPACE"
     CLEAR = "CLEAR"
     CAPS = "CAPS"
+    SHIFT = "SHIFT"
+    ENTER = "ENTER"
     MODE = "MODE"
     QUIT = "QUIT"
     NUMPAD = "NUMPAD"
     LANG = "LANG"
+    COPY = "COPY"
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
         MODE: "MODE (M)",
         QUIT: "X (Q)",
         LANG: "EN/AR (L)",
+        ENTER: "ENTER",
+        SHIFT: "SHIFT",
+        COPY: "COPY",
     }
 
     # Keyboard languages
@@ -49,6 +56,12 @@ class VirtualKeyboard:
         self.gap = 10
         self.typed_text = ""
         self.caps_lock = False  # Lowercase by default
+        # One-shot SHIFT: capitalizes next applicable English letter only.
+        self.shift_active = False
+        # Brief on-screen feedback after COPY.
+        self.copy_feedback = ""
+        self.copy_feedback_until = 0.0
+        self.copy_feedback_duration = 1.5
         self.quit_requested = False
         # The web app has no window to close, so it hides X (Q)
         self.show_quit_key = show_quit_key
@@ -139,11 +152,16 @@ class VirtualKeyboard:
         row_width = (
             len(self.rows[0]) * (self.key_width + self.gap) - self.gap
         )
+        # Keep total width aligned with the letter rows.
+        fixed = 90
         special_keys = [
-            (self.CAPS, 120),
-            (self.SPACE, row_width - 3 * 120 - 3 * self.gap),
-            (self.BKSP, 120),
-            (self.CLEAR, 120),
+            (self.SHIFT, fixed),
+            (self.CAPS, fixed),
+            (self.SPACE, row_width - 6 * fixed - 6 * self.gap),
+            (self.ENTER, fixed),
+            (self.BKSP, fixed),
+            (self.COPY, fixed),
+            (self.CLEAR, fixed),
         ]
 
         x = start_x
@@ -286,6 +304,24 @@ class VirtualKeyboard:
         else:
             self.update_key_press(key, is_pinching)
 
+    def is_repeatable_key(self, label):
+        """Keys that should repeat while a pinch is held.
+
+        Control/layout keys are not repeatable to avoid accidental toggles
+        (e.g. SHIFT flipping while held).
+        """
+        return label not in {
+            self.CAPS,
+            self.SHIFT,
+            self.MODE,
+            self.LANG,
+            self.NUMPAD,
+            self.QUIT,
+            self.ENTER,
+            self.COPY,
+            self.CLEAR,
+        }
+
     def update_dwell(self, key):
 
         current_time = time.monotonic()
@@ -383,6 +419,9 @@ class VirtualKeyboard:
 
             return
 
+        if not self.is_repeatable_key(key_label):
+            return
+
         if current_time >= self.next_repeat_time:
 
             self.press(key)
@@ -413,6 +452,38 @@ class VirtualKeyboard:
             and self.current_key == key["label"]
         )
 
+    def is_english_letter(self, label):
+        return len(label) == 1 and label.isascii() and label.isalpha()
+
+    def should_uppercase_letter(self, label):
+        """SHIFT is one-shot and applies only to applicable English letters.
+
+        Interaction with CAPS uses XOR: CAPS makes letters uppercase by default;
+        an active SHIFT inverts that for the next English letter only. This
+        matches common keyboard behavior and keeps the two states explicit.
+        """
+        if not self.is_english_letter(label):
+            return False
+        return self.caps_lock ^ self.shift_active
+
+    def consume_shift(self):
+        self.shift_active = False
+
+    def set_copy_feedback(self, message):
+        self.copy_feedback = message
+        self.copy_feedback_until = time.monotonic() + self.copy_feedback_duration
+
+    def copy_typed_text(self):
+        # Copy the full underlying buffer (including newlines/Arabic).
+        try:
+            copy_text(self.typed_text)
+        except (ClipboardError, OSError, RuntimeError) as exc:
+            self.set_copy_feedback("Copy failed")
+            print(f"Clipboard copy failed: {exc}")
+            return False
+        self.set_copy_feedback("Copied!")
+        return True
+
     def handle_key_action(self, key_label):
 
         # Modal buttons: close the modal, then run the button's action
@@ -425,17 +496,27 @@ class VirtualKeyboard:
             return
 
         match key_label:
+            case self.SHIFT:
+                # One-shot toggle; does not type and does not consume itself.
+                self.shift_active = not self.shift_active
+
             case self.CAPS:
                 self.caps_lock = not self.caps_lock
 
             case self.SPACE:
                 self.typed_text += " "
 
+            case self.ENTER:
+                self.typed_text += "\n"
+
             case self.BKSP:
                 self.typed_text = self.typed_text[:-1]
 
             case self.CLEAR:
                 self.typed_text = ""
+
+            case self.COPY:
+                self.copy_typed_text()
 
             case self.MODE:
                 self.toggle_mode()
@@ -450,11 +531,22 @@ class VirtualKeyboard:
                 self.toggle_language()
 
             case _:
-                character = (
-                    key_label.upper()
-                    if self.caps_lock
-                    else key_label.lower()
-                )
+                # SHIFT only affects the next applicable English alphabetic
+                # character. Special keys above intentionally do not consume it.
+                if self.is_english_letter(key_label):
+                    character = (
+                        key_label.upper()
+                        if self.should_uppercase_letter(key_label)
+                        else key_label.lower()
+                    )
+                    self.consume_shift()
+                else:
+                    # Arabic letters, digits, punctuation: preserve as-is.
+                    # (Arabic has no case; SHIFT is not consumed.)
+                    if len(key_label) == 1 and key_label.isalpha():
+                        character = key_label
+                    else:
+                        character = key_label
                 self.typed_text += character
 
 
@@ -462,6 +554,7 @@ class VirtualKeyboard:
         self.typed_text = ""
         self.current_key = None
         self.next_repeat_time = None
+        self.shift_active = False
 
 
     def draw_clear_button(self, frame):
@@ -548,6 +641,7 @@ class VirtualKeyboard:
 
             if (
                 (key["label"] == self.CAPS and self.caps_lock)
+                or (key["label"] == self.SHIFT and self.shift_active)
                 or (key["label"] == self.NUMPAD and self.numpad_visible)
             ):
                 color = (0, 255, 0)
@@ -587,15 +681,20 @@ class VirtualKeyboard:
 
         if self.active_modal is None:
             mode_right = self.draw_mode(frame)
-            self.draw_language(frame, mode_right + self.gap)
+            lang_right = self.draw_language(frame, mode_right + self.gap)
+            shift_right = self.draw_shift_status(frame, lang_right + self.gap)
+            self.draw_copy_feedback(frame, shift_right + self.gap)
 
         return frame
 
     def get_display_label(self, label):
-        """Letters follow CAPS: 'a' when off, 'A' when on."""
+        """Letters follow current case state (CAPS XOR one-shot SHIFT)."""
 
+        if self.is_english_letter(label):
+            return label.upper() if self.should_uppercase_letter(label) else label.lower()
         if len(label) == 1 and label.isalpha():
-            return label.upper() if self.caps_lock else label.lower()
+            # Arabic/other script letters have no case.
+            return label
 
         return self.DISPLAY_LABELS.get(label, label)
 
@@ -622,19 +721,20 @@ class VirtualKeyboard:
             frame, text, (text_x, text_y), font, scale, color, thickness
         )
 
-    def draw_status_box(self, frame, text, x):
-        """A black label box under the text area; returns its right edge."""
+    def draw_status_box(self, frame, text, x, y=110):
+        """A black label box; returns its right edge."""
 
         (text_width, _), _ = cv2.getTextSize(
             text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
         )
         right = x + text_width + 20
+        bottom = y + 35
 
-        cv2.rectangle(frame, (x, 110), (right, 145), (0, 0, 0), cv2.FILLED)
+        cv2.rectangle(frame, (x, y), (right, bottom), (0, 0, 0), cv2.FILLED)
         cv2.putText(
             frame,
             text,
-            (x + 10, 135),
+            (x + 10, y + 25),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 255),
@@ -651,6 +751,18 @@ class VirtualKeyboard:
             frame, f"Language: {self.language} (L)", x
         )
 
+    def draw_shift_status(self, frame, x):
+        state = "ON" if self.shift_active else "off"
+        return self.draw_status_box(frame, f"Shift: {state}", x)
+
+    def draw_copy_feedback(self, frame, x):
+        if not self.copy_feedback:
+            return x
+        if time.monotonic() > self.copy_feedback_until:
+            self.copy_feedback = ""
+            return x
+        return self.draw_status_box(frame, self.copy_feedback, x)
+
     def press_key(self, key):
 
         if key is None:
@@ -658,53 +770,109 @@ class VirtualKeyboard:
 
         self.typed_text += key["label"]
     
+    def get_text_lines(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
+                        scale=0.8, thickness=2):
+        """Split typed_text into display lines for the text area.
+
+        Newlines from ENTER are preserved. When max_width is provided, long
+        lines are wrapped on whitespace when possible.
+        """
+        text = self.typed_text or ""
+        raw_lines = text.split("\n")
+        if max_width is None:
+            return raw_lines
+
+        lines = []
+        for raw in raw_lines:
+            if raw == "":
+                lines.append("")
+                continue
+            current = ""
+            for ch in raw:
+                candidate = current + ch
+                (candidate_w, _), _ = cv2.getTextSize(candidate, font, scale, thickness)
+                if current and candidate_w > max_width:
+                    # Prefer wrapping at the last space.
+                    if " " in current:
+                        break_at = current.rfind(" ")
+                        lines.append(current[:break_at])
+                        current = current[break_at + 1:] + ch
+                    else:
+                        lines.append(current)
+                        current = ch
+                else:
+                    current = candidate
+            if current != "":
+                # If we broke on spaces there may be remainder in current only.
+                # Also wrap current itself if still too wide (single long token).
+                while current:
+                    (cw, _), _ = cv2.getTextSize(current, font, scale, thickness)
+                    if cw <= max_width or len(current) <= 1:
+                        lines.append(current)
+                        break
+                    # Hard split a too-wide token.
+                    split_at = len(current) - 1
+                    while split_at > 1:
+                        (pw, _), _ = cv2.getTextSize(current[:split_at], font, scale, thickness)
+                        if pw <= max_width:
+                            break
+                        split_at -= 1
+                    lines.append(current[:split_at])
+                    current = current[split_at:]
+        return lines or [""]
+
+    def _draw_text_line(self, frame, line, left, right, y, font, scale, thickness):
+        padding = 10
+        if not self.is_right_to_left(line):
+            cv2.putText(frame, line, (left + padding, y), font, scale, (0, 0, 0), thickness)
+            return
+
+        # Right-to-left. OpenCV orders text by its first character, so leading
+        # digits/symbols would flip the line. Draw them separately at the far
+        # right, and the rest to their left.
+        first_letter = self.first_letter_index(line)
+        leading = line[:first_letter]
+        rest = line[first_letter:]
+        leading = " ".join(reversed(leading.split(" ")))
+
+        x = right - padding
+        for part in (leading, rest):
+            if not part:
+                continue
+            (part_width, _), _ = cv2.getTextSize(part, font, scale, thickness)
+            x -= part_width
+            cv2.putText(frame, part, (x, y), font, scale, (0, 0, 0), thickness)
+
     def draw_text_area(self, frame):
 
         height, width, _ = frame.shape
 
         text_area_right = self.get_quit_key(width)["x"] - self.gap
 
+        top = 30
+        bottom = 100
         cv2.rectangle(
             frame,
-            (50, 30),
-            (text_area_right, 100),
+            (50, top),
+            (text_area_right, bottom),
             (0, 0, 0),
             2
         )
 
-        # Start from the right when the text starts with an Arabic letter
-        padding = 15
         font = cv2.FONT_HERSHEY_SIMPLEX
+        scale = 0.8
+        thickness = 2
+        line_height = 28
+        max_width = (text_area_right - 50) - 20
+        lines = self.get_text_lines(max_width=max_width, font=font, scale=scale, thickness=thickness)
 
-        if not self.is_right_to_left(self.typed_text):
-            cv2.putText(
-                frame, self.typed_text, (50 + padding, 75),
-                font, 1, (0, 0, 0), 2
-            )
-            return
-
-        # Right-to-left. OpenCV orders text by its first character, so
-        # leading digits/symbols (e.g. "12 مرحبا") would flip the line
-        # to left-to-right. Draw them separately at the far right, where
-        # they belong in Arabic text, and the rest to their left.
-        first_letter = self.first_letter_index(self.typed_text)
-        leading = self.typed_text[:first_letter]
-        rest = self.typed_text[first_letter:]
-
-        # Mirror the order of the leading words: "12 " -> " 12"
-        leading = " ".join(reversed(leading.split(" ")))
-
-        right = text_area_right - padding
-
-        for part in (leading, rest):
-            if not part:
-                continue
-
-            (part_width, _), _ = cv2.getTextSize(part, font, 1, 2)
-            right -= part_width
-            cv2.putText(
-                frame, part, (right, 75), font, 1, (0, 0, 0), 2
-            )
+        # Show the most recent lines that fit (simple scrolling behavior).
+        max_lines = max(1, (bottom - top - 10) // line_height)
+        visible = lines[-max_lines:]
+        y = top + 25
+        for line in visible:
+            self._draw_text_line(frame, line, 50, text_area_right, y, font, scale, thickness)
+            y += line_height
 
     @staticmethod
     def first_letter_index(text):

@@ -96,8 +96,9 @@ pixel-based threshold.
 
 ### 🛡️ Robustness
 
-- [ ] 🟠 Show "No hand detected" or "Low lighting" messages when tracking
-      is lost or weak.
+- [x] 🟠 Show "No hand detected" or "Low lighting" messages when tracking
+      is lost or weak. (Brightness-based low-light heuristic + no-hand grace period;
+      bright frames with no hand show "No hand detected", not "Low lighting".)
 - [ ] 🟢 Let the user choose the typing hand (left or right), using
       MediaPipe's handedness output.
 
@@ -106,8 +107,11 @@ pixel-based threshold.
 - [ ] 🟠 Make the layout **adapt to the camera resolution**. It's fixed
       to 1280×720 now and breaks on 640×480.
 - [ ] 🟠 Make the text box **wrap or scroll** long text, and show a
-      blinking caret.
-- [ ] 🟠 Add **ENTER** (new line) and a one-shot **SHIFT**.
+      blinking caret. (Basic newline/wrap/last-lines scrolling added for ENTER;
+      blinking caret still missing.)
+- [x] 🟠 Add **ENTER** (new line) and a one-shot **SHIFT**. (One-shot SHIFT
+      applies to next English letter only; SHIFT+CAPS uses XOR; special/Arabic
+      keys do not consume SHIFT.)
 - [ ] 🟢 Play a **click sound** on key press (`pygame` is already a
       dependency but unused).
 - [ ] 🟢 Fix the window name mismatch: `namedWindow("MacBook Camera")`
@@ -115,8 +119,10 @@ pixel-based threshold.
 
 ### 📤 Output
 
-- [ ] 🟢 Copy the typed text to the clipboard, or type it into other apps
-      (for example with `pynput`).
+- [x] 🟢 Copy the typed text to the clipboard, or type it into other apps
+      (for example with `pynput`). (COPY key copies full buffer via stdlib
+      OS clipboard helper; remote Streamlit uses server clipboard, so UI also
+      exposes copyable text. Typing into other apps not implemented.)
 
 ---
 
