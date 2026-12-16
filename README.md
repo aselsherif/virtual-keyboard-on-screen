@@ -20,6 +20,8 @@ draw the keyboard. No custom dataset or training is needed.
 - 🔁 **Key repeat**: keep pinching on a key to type it repeatedly.
 - 👀 **Visual feedback**: hand skeleton, fingertip cursor, highlighted key under
   the finger, dwell progress bar and the current mode.
+- 📈 **Performance overlay**: smoothed FPS and per-frame processing time, also
+  logged periodically for evaluation.
 
 ## 🧠 How it works
 
@@ -48,6 +50,26 @@ Webcam frame ─► mirror ─► MediaPipe Hand Landmarker ─► 21 hand landm
    hovered key.
 5. 🎨 **Draw**: the keyboard, the hand, the cursor and the typed text are drawn
    on the frame and shown in a window.
+
+## 📈 Performance metrics
+
+The desktop and web video feeds both show `FPS: 28.5 | Processing: 12.4 ms`.
+
+- **FPS** is the smoothed rate at which frames enter the shared processing
+  pipeline. It is an exponential moving average of
+  `1 / (frame_start - previous_frame_start)`. The first 3 frames and pauses
+  longer than 1 second are ignored, so startup and hidden-tab delays do not
+  drag the displayed value down.
+- **Processing time** is measured with `time.perf_counter()` around the work
+  inside `process_frame()`: mirroring, MediaPipe detection, fingertip/hover/
+  pinch checks, keyboard update, and drawing the keyboard, text, landmarks and
+  cursor. It excludes camera capture, `cv2.waitKey()`, WebRTC transport and the
+  metrics overlay itself, so it is lower than the total frame duration.
+- **Logs**: a summary is written once per second to `performance.log` in the
+  current working directory by both apps. Each record includes the smoothed
+  FPS, window FPS, last/average/min/max processing time and frame count. Use
+  the same camera and resolution when comparing runs. If the log path is not
+  writable, logging is disabled rather than stopping the app.
 
 ## 📋 Requirements
 
@@ -191,6 +213,7 @@ virtual-keyboard/
 │   ├── main.py                # Desktop app: webcam loop and window
 │   ├── streamlit_app.py       # Web app: browser webcam over WebRTC
 │   ├── pipeline.py            # Per-frame logic shared by both apps
+│   ├── performance.py         # FPS/processing metrics and periodic logging
 │   ├── requirements.txt       # Dependencies for the web app (deploys)
 │   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch
 │   └── keyboard.py            # Keyboard layout, modes, key presses, drawing
@@ -221,6 +244,7 @@ Settings are currently set in code:
 | Dwell time | `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
 | Number of hands | `hand_tracker.py`, `max_hands` | 1 | Only the first hand is used for typing |
+| Performance log | `performance.py`, `PerformanceTracker(log_file=…)` | `performance.log` | File for once-per-second FPS/processing summaries |
 
 ## 🩺 Troubleshooting
 
