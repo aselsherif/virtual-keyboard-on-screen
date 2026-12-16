@@ -133,13 +133,14 @@ class ConfirmModal:
 
 
 class SettingsModal:
-    """Settings dialog: activation mode, dwell timing and whether the
-    metrics bar shows.
+    """Settings dialog: activation mode, dwell timing, whether the metrics
+    bar shows, and whether hand gestures show/hide the keyboard.
 
     Works like ConfirmModal (the keyboard draws its buttons as keys), but
     only DONE closes it, so the values can be changed several times.
-    ``settings`` is the keyboard: it holds ``mode``, ``dwell_time`` and
-    ``show_metrics``, and switches mode with ``set_mode()``.
+    ``settings`` is the keyboard: it holds ``mode``, ``dwell_time``,
+    ``show_metrics`` and ``gestures_enabled``, and switches mode with
+    ``set_mode()``.
     """
 
     # One toggle button per activation mode; the active one is lit
@@ -148,15 +149,16 @@ class SettingsModal:
     DWELL_DOWN = "SETTINGS_DWELL_DOWN"
     DWELL_UP = "SETTINGS_DWELL_UP"
     METRICS = "SETTINGS_METRICS"
+    GESTURES = "SETTINGS_GESTURES"
     DONE = "SETTINGS_DONE"
 
     DWELL_MIN = 0.3   # seconds
     DWELL_MAX = 2.0
     DWELL_STEP = 0.1
 
-    ROWS = ("Mode (M)", "Dwell time", "Show metrics")
+    ROWS = ("Mode (M)", "Dwell time", "Show metrics", "Hand gestures")
 
-    def __init__(self, settings, width=640, height=490):
+    def __init__(self, settings, width=640, height=545):
         self.settings = settings
         self.width = width
         self.height = height
@@ -173,7 +175,7 @@ class SettingsModal:
     @classmethod
     def is_button(cls, label):
         return cls.is_mode_button(label) or label in (
-            cls.DWELL_DOWN, cls.DWELL_UP, cls.METRICS, cls.DONE
+            cls.DWELL_DOWN, cls.DWELL_UP, cls.METRICS, cls.GESTURES, cls.DONE
         )
 
     def closes_on(self, label):
@@ -185,7 +187,7 @@ class SettingsModal:
         return x1, y1, x1 + self.width, y1 + self.height
 
     def _row_y(self, y1, row):
-        return y1 + 100 + row * 95
+        return y1 + 90 + row * 85
 
     def get_keys(self, frame_width, frame_height):
         x1, y1, x2, y2 = self.get_box(frame_width, frame_height)
@@ -194,7 +196,9 @@ class SettingsModal:
         mode_y = self._row_y(y1, 0)
         dwell_y = self._row_y(y1, 1)
         metrics_y = self._row_y(y1, 2)
+        gestures_y = self._row_y(y1, 3)
         metrics_on = self.settings.show_metrics
+        gestures_on = self.settings.gestures_enabled
         wide = 3 * size + 20  # Same span as - value +
 
         # PINCH | DWELL | DEPTH, right-aligned; the active mode is green
@@ -231,6 +235,14 @@ class SettingsModal:
                 "width": wide, "height": size,
             },
             {
+                # Two open palms show the keyboard; right fist hides it
+                "label": self.GESTURES,
+                "text": "ON" if gestures_on else "OFF",
+                "color": (0, 255, 0) if gestures_on else (160, 160, 160),
+                "x": right - wide, "y": gestures_y,
+                "width": wide, "height": size,
+            },
+            {
                 "label": self.DONE, "text": "DONE",
                 "color": (255, 255, 255),
                 "x": (x1 + x2 - 180) // 2, "y": y2 - size - 30,
@@ -251,6 +263,8 @@ class SettingsModal:
             self.change_dwell(self.DWELL_STEP)
         elif label == self.METRICS:
             self.settings.show_metrics = not self.settings.show_metrics
+        elif label == self.GESTURES:
+            self.settings.gestures_enabled = not self.settings.gestures_enabled
 
     def draw_background(self, frame):
         """Dim the screen; draw the box, title, row labels and dwell value."""

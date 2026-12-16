@@ -78,6 +78,8 @@ class VirtualKeyboard:
         self.quit_requested = False
         # Settings (changed from the settings modal)
         self.show_metrics = True
+        # Two open palms show the keyboard; a 1 s right fist hides it
+        self.gestures_enabled = True
         # The web app has no window to close, so it hides X (Q)
         self.show_quit_key = show_quit_key
 
@@ -450,6 +452,7 @@ class VirtualKeyboard:
             # Holding a pinch on -/+ in settings repeats; toggles must not.
             *(SettingsModal.mode_label(mode) for mode in SettingsModal.MODES),
             SettingsModal.METRICS,
+            SettingsModal.GESTURES,
             SettingsModal.DONE,
         }
 

@@ -1,5 +1,6 @@
 
 import math
+import time
 from pathlib import Path
 
 # Resolved from this file, so the app works from any working directory
@@ -37,6 +38,17 @@ class HandTracker:
     DEPTH_BASELINE_ALPHA = 0.25
     DEPTH_STABLE_FRAMES = 2
 
+    # Two-open-palms gesture (shows the keyboard). A finger counts as
+    # extended when its tip is this much farther from the wrist than its
+    # middle joint (PIP); curled fingers come out below 1.
+    FINGER_EXTENDED_RATIO = 1.15
+    # Hold the gesture this long before it fires (avoids passing hands).
+    PALMS_HOLD_SECONDS = 0.4
+    # Right-hand fist (hides the keyboard): fingers count as curled when
+    # the tip is no farther from the wrist than this times the PIP joint.
+    FINGER_CURLED_RATIO = 1.0
+    FIST_HOLD_SECONDS = 1.0
+
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
         (0, 1), (1, 2), (2, 3), (3, 4),
@@ -50,7 +62,7 @@ class HandTracker:
     def __init__(
         self,
         model_path=DEFAULT_MODEL_PATH,
-        max_hands=1,
+        max_hands=2,  # 2 for the open-palms gesture; typing uses one
         detection_confidence=0.7,
         presence_confidence=0.7,
         tracking_confidence=0.7,
@@ -147,7 +159,174 @@ class HandTracker:
             timestamp_ms
         )
 
+        self.order_primary_first(results)
         return results
+
+    def order_primary_first(self, results):
+        """Keep the typing hand at index 0.
+
+        Everything else (cursor, pinch, depth, distance) reads hand 0, but
+        with two hands MediaPipe's order isn't stable. The typing hand is
+        the one whose index fingertip is closest to where it was last frame.
+        """
+        hands = results.hand_landmarks
+        if not hands:
+            self._last_primary_tip = None
+            return
+
+        last = getattr(self, "_last_primary_tip", None)
+        primary = 0
+        if len(hands) > 1 and last is not None:
+            primary = min(
+                range(len(hands)),
+                key=lambda i: math.hypot(
+                    hands[i][8].x - last[0], hands[i][8].y - last[1]
+                ),
+            )
+
+        if primary != 0:
+            # Reorder every per-hand list the same way
+            for name in ("hand_landmarks", "handedness", "hand_world_landmarks"):
+                items = getattr(results, name, None)
+                if items is not None and len(items) == len(hands):
+                    items.insert(0, items.pop(primary))
+
+        tip = results.hand_landmarks[0][8]
+        self._last_primary_tip = (tip.x, tip.y)
+
+    @staticmethod
+    def _distance(a, b):
+        return math.hypot(a.x - b.x, a.y - b.y)
+
+    @classmethod
+    def is_open_palm(cls, landmarks):
+        """All four fingers and the thumb stretched out."""
+
+        wrist = landmarks[0]
+        for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20)):
+            if (
+                cls._distance(wrist, landmarks[tip])
+                < cls.FINGER_EXTENDED_RATIO * cls._distance(wrist, landmarks[pip])
+            ):
+                return False
+
+        # Thumb out: its tip is farther from the pinky knuckle than its
+        # middle joint (a tucked thumb crosses the palm toward the pinky)
+        return (
+            cls._distance(landmarks[4], landmarks[17])
+            > cls._distance(landmarks[3], landmarks[17])
+        )
+
+    @classmethod
+    def is_fist(cls, landmarks):
+        """All four fingers curled in (the thumb is ignored)."""
+
+        wrist = landmarks[0]
+        return all(
+            cls._distance(wrist, landmarks[tip])
+            <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
+            for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20))
+        )
+
+    @staticmethod
+    def find_hand(results, label):
+        """Landmarks of the hand MediaPipe labels "Right"/"Left", or None.
+
+        MediaPipe labels hands assuming a mirrored (selfie) image, which is
+        what process_frame feeds it, so "Right" is the user's right hand.
+        """
+        handedness = getattr(results, "handedness", None) or []
+        for hand, categories in zip(results.hand_landmarks or [], handedness):
+            if categories and categories[0].category_name == label:
+                return hand
+        return None
+
+    def update_right_fist(self, results, now=None):
+        """True once, when the right hand has been a fist long enough.
+
+        Fires again only after the fist opens (or the hand leaves).
+        """
+        now = time.monotonic() if now is None else now
+        hand = self.find_hand(results, "Right")
+
+        if hand is None or not self.is_fist(hand):
+            self._fist_since = None
+            self._fist_fired = False
+            return False
+
+        if getattr(self, "_fist_since", None) is None:
+            self._fist_since = now
+            self._fist_fired = False
+
+        if not self._fist_fired and now - self._fist_since >= self.FIST_HOLD_SECONDS:
+            self._fist_fired = True
+            return True
+        return False
+
+    def reset_gestures(self):
+        """Forget gestures in progress (e.g. while gestures are turned off)."""
+        self._palms_since = None
+        self._palms_fired = False
+        self._fist_since = None
+        self._fist_fired = False
+
+    @staticmethod
+    def palm_orientation(landmarks):
+        """Sign of wrist->index knuckle x wrist->pinky knuckle (2D cross).
+
+        In the mirrored frame, a right hand with its palm toward the camera
+        gives > 0 and a left hand < 0; showing the back of the hand flips
+        the sign. Works whichever way the hand is tilted.
+        """
+        wrist, index, pinky = landmarks[0], landmarks[5], landmarks[17]
+        return (
+            (index.x - wrist.x) * (pinky.y - wrist.y)
+            - (index.y - wrist.y) * (pinky.x - wrist.x)
+        )
+
+    @classmethod
+    def is_two_open_palms(cls, results):
+        """Two hands, both open, both palms facing the camera.
+
+        The hand on the right of the (mirrored) frame is taken as the right
+        hand, so MediaPipe's handedness labels aren't needed; it assumes
+        the arms aren't crossed.
+        """
+        hands = results.hand_landmarks or []
+        if len(hands) != 2:
+            return False
+
+        left, right = sorted(hands, key=lambda hand: hand[0].x)
+        return (
+            cls.is_open_palm(left)
+            and cls.is_open_palm(right)
+            and cls.palm_orientation(right) > 0
+            and cls.palm_orientation(left) < 0
+        )
+
+    def update_open_palms(self, results, now=None):
+        """True once, when two open palms have been held long enough.
+
+        Fires again only after the gesture ends and starts over.
+        """
+        now = time.monotonic() if now is None else now
+
+        if not self.is_two_open_palms(results):
+            self._palms_since = None
+            self._palms_fired = False
+            return False
+
+        if getattr(self, "_palms_since", None) is None:
+            self._palms_since = now
+            self._palms_fired = False
+
+        if (
+            not self._palms_fired
+            and now - self._palms_since >= self.PALMS_HOLD_SECONDS
+        ):
+            self._palms_fired = True
+            return True
+        return False
 
     def draw_landmarks(self, frame, results):
         import cv2

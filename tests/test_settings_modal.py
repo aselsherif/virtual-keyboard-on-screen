@@ -48,6 +48,31 @@ class TestSettingsModal(unittest.TestCase):
         self.assertIsNone(kb.active_modal)
         self.assertFalse(kb.show_metrics)
 
+    def test_gestures_toggle(self):
+        kb = self.open_settings()
+        self.assertTrue(kb.gestures_enabled)
+        kb.handle_key_action(SettingsModal.GESTURES)
+        self.assertFalse(kb.gestures_enabled)
+        keys = kb.get_keys((720, 1280, 3))
+        button = next(k for k in keys if k["label"] == SettingsModal.GESTURES)
+        self.assertEqual(button["text"], "OFF")
+        self.assertIs(kb.active_modal, kb.settings_modal)
+        self.assertFalse(kb.is_repeatable_key(SettingsModal.GESTURES))
+
+    def test_settings_buttons_fit_in_frame_and_dont_overlap(self):
+        kb = self.open_settings()
+        keys = kb.get_keys((720, 1280, 3))
+        for k in keys:
+            self.assertGreaterEqual(k["y"], 0)
+            self.assertLessEqual(k["y"] + k["height"], 720)
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                apart = (
+                    a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"]
+                    or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"]
+                )
+                self.assertTrue(apart, (a["label"], b["label"]))
+
     def test_enter_shortcut_presses_done(self):
         kb = self.open_settings()
         kb.close_settings()
