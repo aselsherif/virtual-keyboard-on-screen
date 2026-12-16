@@ -221,6 +221,16 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         timestamp_ms
     )
 
+    # Hand gestures (can be turned off in settings): two open palms facing
+    # the screen show the keyboard; a right fist held for 1 s hides it
+    if keyboard.gestures_enabled and keyboard.active_modal is None:
+        if tracker.update_open_palms(results):
+            keyboard.set_keyboard_visible(True)
+        if tracker.update_right_fist(results):
+            keyboard.set_keyboard_visible(False)
+    else:
+        tracker.reset_gestures()
+
     hand_detected = bool(results.hand_landmarks)
     brightness = frame_brightness(frame)
     tracker_status = (status_tracker or _get_status_tracker()).update(
