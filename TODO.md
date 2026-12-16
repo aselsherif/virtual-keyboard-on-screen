@@ -51,11 +51,11 @@ Our guide for the rest of the project. Tick items as they're done
 🔴 The hand looks smaller when it's farther away, which changes every
 pixel-based threshold.
 
-- [ ] Estimate the distance from the palm's size on screen, for example
-      the width across the knuckles (landmarks 5 → 17).
+- [x] Estimate the distance from the palm's size on screen, for example
+      the width across the knuckles (landmarks 5 → 17). (Relative estimate only, not centimeters.)
 - [ ] Scale the pinch, depth and dwell-movement thresholds by that
-      estimate.
-- [ ] Show a hint when the hand is **too close** or **too far** ("Move
+      estimate. (Pinch is already scale-independent and depth mode does not exist here. Dwell has no movement threshold.)
+- [x] Show a hint when the hand is **too close** or **too far** ("Move
       back" or "Move closer").
 - [ ] Optional: scale the keyboard with distance, so keys stay easy to
       reach.
