@@ -106,16 +106,19 @@ def _get_status_tracker():
 
 def _draw_status_messages(frame, status, keyboard, distance_warning=None,
                           margin=20, gap=10):
-    """Stack hand, lighting and distance hints in the bottom-right corner.
+    """Stack the mode indicator and the hand, lighting and distance hints
+    in the bottom-right corner.
 
-    Returns the left x of the hint column (the frame width if nothing was
-    drawn), so the bottom metrics bar can stop short of it.
+    The mode indicator always sits in the corner and hints stack above
+    it, so they never overlap. Returns the left x of the column (the frame
+    width if nothing was drawn), so the bottom metrics bar can stop short
+    of it.
     """
     width = frame.shape[1]
     if keyboard.active_modal is not None:
         return width
 
-    messages = []
+    messages = [(f"Mode: {keyboard.mode} (M)", (0, 255, 0))]
     if status and status.get("low_lighting"):
         messages.append(("Low lighting", (0, 165, 255)))
     if status and status.get("no_hand"):
@@ -127,14 +130,11 @@ def _draw_status_messages(frame, status, keyboard, distance_warning=None,
         color = (0, 255, 255) if distance_warning == "Move closer" else (0, 165, 255)
         messages.append((f"Distance: {distance_warning}", color))
 
-    if not messages:
-        return width
-
     font, scale, thickness, pad, box_h = cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2, 10, 38
     right = width - margin
     bottom = frame.shape[0] - margin
     left_edge = width
-    # Bottom-up, so the first message sits nearest the corner.
+    # Bottom-up, so the first message (the mode) sits in the corner.
     for text, color in messages:
         (text_w, _), _ = cv2.getTextSize(text, font, scale, thickness)
         left = right - text_w - 2 * pad
@@ -316,6 +316,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         metric_texts.append(f"Pinch: {pinch_ratio:.2f} / {pinch_threshold:.2f}")
     if keyboard.mode == keyboard.DEPTH_MODE:
         metric_texts.append(keyboard.format_depth_debug(depth_state))
-    _draw_bottom_metrics(frame, metric_texts, right_limit=hints_left - 10)
+    if keyboard.show_metrics:
+        _draw_bottom_metrics(frame, metric_texts, right_limit=hints_left - 10)
 
     return frame

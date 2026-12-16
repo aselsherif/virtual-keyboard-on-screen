@@ -26,7 +26,7 @@ def main():
         raise RuntimeError("Could not access webcam")
     
     tracker = HandTracker(mark_pinch=True)
-    keyboard = VirtualKeyboard(position_x=100, position_y=500)
+    keyboard = VirtualKeyboard()
     status_tracker = FrameStatusTracker()
     metrics = PerformanceTracker()
 
@@ -59,6 +59,14 @@ def main():
             # Toggle PINCH / DWELL from the laptop keyboard
             if key in (ord("m"), ord("M")):
                 keyboard.toggle_mode()
+
+            # Open the settings modal from the laptop keyboard
+            if key in (ord("s"), ord("S")) and keyboard.active_modal is None:
+                keyboard.open_modal(keyboard.settings_modal)
+
+            # Enter presses DONE on the settings modal
+            if key in (10, 13):
+                keyboard.close_settings()
 
             # Toggle English / Arabic from the laptop keyboard
             if key in (ord("l"), ord("L")):
