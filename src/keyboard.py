@@ -1,9 +1,10 @@
 
 import cv2
+import math
 import time
 import unicodedata
 
-from modal import ConfirmModal
+from modal import ConfirmModal, SettingsModal
 from clipboard import ClipboardError, copy_text
 
 class VirtualKeyboard:
@@ -19,6 +20,7 @@ class VirtualKeyboard:
     NUMPAD = "NUMPAD"
     LANG = "LANG"
     COPY = "COPY"
+    SETTINGS = "SETTINGS"
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
@@ -51,10 +53,12 @@ class VirtualKeyboard:
     DWELL_MODE = "DWELL"  # Hold the finger on a key to press
     DEPTH_MODE = "DEPTH"  # Move index finger toward camera to press
 
-    def __init__(self, position_x=100, position_y=300, show_quit_key=True):
+    def __init__(self, show_quit_key=True):
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
+        # Icon buttons (CLEAR, SETTINGS) on the right edge
+        self.side_key_size = 50
         # Translucent gray panel behind the keys (BGR, 0..1 opacity)
         self.panel_color = (128, 128, 128)
         self.panel_opacity = 0.4
@@ -68,6 +72,8 @@ class VirtualKeyboard:
         self.copy_feedback_until = 0.0
         self.copy_feedback_duration = 1.5
         self.quit_requested = False
+        # Settings (changed from the settings modal)
+        self.show_metrics = True
         # The web app has no window to close, so it hides X (Q)
         self.show_quit_key = show_quit_key
 
@@ -78,6 +84,7 @@ class VirtualKeyboard:
             confirm_text="QUIT",
             on_confirm=self.request_quit
         )
+        self.settings_modal = SettingsModal(self)
         self.wait_for_release = False  # Pinch must be released first
         self.numpad_visible = False
 
@@ -107,8 +114,12 @@ class VirtualKeyboard:
         self.pressed_key = None
         self.pressed_time = None
 
-        self.POSITION_X = position_x 
-        self.POSITION_Y = position_y 
+        # Layout: the keyboard sits bottom-center, above a strip kept free
+        # for the metrics bar (bottom-left) and the mode/hint stack
+        # (bottom-right: up to 3 boxes of 38 px + gaps + 20 px margin)
+        self.bottom_reserve = 180
+        self.side_margin = 20
+        self.numpad_gap = 40  # Between the letters and the numpad
 
         # Current keyboard language
         self.language = self.ENGLISH
@@ -120,6 +131,43 @@ class VirtualKeyboard:
             list("123"),
         ]
 
+    def get_keyboard_width(self):
+        """Width of the letter rows, using the widest language so the
+        layout doesn't move when switching language."""
+
+        longest_row = max(
+            len(rows[0]) for rows in (self.ENGLISH_ROWS, self.ARABIC_ROWS)
+        )
+        return longest_row * (self.key_width + self.gap) - self.gap
+
+    def get_numpad_width(self):
+        return 3 * (self.key_width + self.gap) - self.gap
+
+    def get_origin(self, frame_shape):
+        """Top-left (x, y) of the letter rows.
+
+        Bottom: the SPACE row ends just above the reserved bottom strip.
+        Horizontal: centered on screen. With the numpad open, the letters
+        and numpad are moved together so the numpad stays left of the
+        icon column.
+        """
+
+        height, width, _ = frame_shape
+        step = self.key_height + self.gap
+        block_height = 3 * step + self.key_height  # 3 letter rows + SPACE row
+        start_y = height - self.bottom_reserve - block_height
+
+        group_width = self.get_keyboard_width()
+        if self.numpad_visible:
+            group_width += self.numpad_gap + self.get_numpad_width()
+
+        start_x = (width - group_width) // 2
+        right_limit = self.get_side_x(width) - self.gap
+        start_x = min(start_x, right_limit - group_width)
+        start_x = max(start_x, self.side_margin)
+
+        return start_x, start_y
+
     def get_keys(self, frame_shape):
         height, width, _ = frame_shape
 
@@ -127,8 +175,7 @@ class VirtualKeyboard:
         if self.active_modal is not None:
             return self.active_modal.get_keys(width, height)
 
-        start_x = self.POSITION_X
-        start_y = height - self.POSITION_Y
+        start_x, start_y = self.get_origin(frame_shape)
 
         keys = []
 
@@ -165,11 +212,10 @@ class VirtualKeyboard:
         special_keys = [
             (self.SHIFT, fixed),
             (self.CAPS, fixed),
-            (self.SPACE, row_width - 6 * fixed - 6 * self.gap),
+            (self.SPACE, row_width - 5 * fixed - 5 * self.gap),
             (self.ENTER, fixed),
             (self.BKSP, fixed),
             (self.COPY, fixed),
-            (self.CLEAR, fixed),
         ]
 
         x = start_x
@@ -184,31 +230,50 @@ class VirtualKeyboard:
             x += key_width + self.gap
 
         if self.numpad_visible:
-            keys.extend(self.get_numpad_keys(width, start_y))
+            keys.extend(self.get_numpad_keys(start_x, start_y))
 
         keys.extend(self.get_action_bar_keys(start_x, start_y))
+        keys.extend(self.get_side_keys(width, start_y))
         if self.show_quit_key:
             keys.append(self.get_quit_key(width))
         return keys
 
 
+    def get_side_x(self, width):
+        """Left x of the right-edge icon column (right-aligned with X (Q))."""
+        return width - 50 - self.side_key_size
+
+    def get_side_keys(self, width, start_y):
+        """CLEAR and SETTINGS icon buttons, stacked on the right edge
+        from the action bar's row down."""
+
+        size = self.side_key_size
+        x = self.get_side_x(width)
+        y = start_y - self.key_height - self.gap
+
+        keys = []
+        for label in (self.CLEAR, self.SETTINGS):
+            keys.append({
+                "label": label,
+                "x": x,
+                "y": y,
+                "width": size,
+                "height": size
+            })
+            y += size + self.gap
+        return keys
+
     def get_action_bar_keys(self, start_x, start_y):
-        """MODE, EN/AR and NUMPAD, centered above the letter rows."""
+        """EN/AR and NUMPAD, centered above the letter rows."""
 
         bar_keys = [
-            (self.MODE, 160),
             (self.LANG, 160),
             (self.NUMPAD, 160),
         ]
 
         # Center over the widest layout, so the bar doesn't move when
         # switching language (the finger is still on EN/AR)
-        longest_row = max(
-            len(rows[0]) for rows in (self.ENGLISH_ROWS, self.ARABIC_ROWS)
-        )
-        keyboard_width = (
-            longest_row * (self.key_width + self.gap) - self.gap
-        )
+        keyboard_width = self.get_keyboard_width()
         bar_width = (
             sum(key_width for _, key_width in bar_keys)
             + self.gap * (len(bar_keys) - 1)
@@ -248,6 +313,12 @@ class VirtualKeyboard:
         self.active_modal = None
         self.guard_next_press()
 
+    def close_settings(self):
+        """Press DONE on the settings modal, if it's open (Enter shortcut)."""
+
+        if self.active_modal is self.settings_modal:
+            self.handle_key_action(SettingsModal.DONE)
+
     def request_quit(self):
         self.quit_requested = True
 
@@ -267,12 +338,11 @@ class VirtualKeyboard:
         self.dwell_start_time = time.monotonic()
         self.dwell_fired = True
 
-    def get_numpad_keys(self, width, start_y):
-        """Numpad on the right edge, aligned with the letter rows."""
+    def get_numpad_keys(self, keyboard_x, start_y):
+        """Numpad just right of the letter rows, aligned with them."""
 
         step = self.key_width + self.gap
-        numpad_width = 3 * step - self.gap
-        start_x = width - 50 - numpad_width
+        start_x = keyboard_x + self.get_keyboard_width() + self.numpad_gap
 
         keys = []
         for row_index, row in enumerate(self.numpad_rows):
@@ -336,6 +406,11 @@ class VirtualKeyboard:
             self.ENTER,
             self.COPY,
             self.CLEAR,
+            self.SETTINGS,
+            # Holding a pinch on -/+ in settings repeats; toggles must not.
+            *(SettingsModal.mode_label(mode) for mode in SettingsModal.MODES),
+            SettingsModal.METRICS,
+            SettingsModal.DONE,
         }
 
     def update_dwell(self, key):
@@ -393,13 +468,21 @@ class VirtualKeyboard:
         self.dwell_fired = True
 
     def toggle_mode(self):
+        """Cycle PINCH -> DWELL -> DEPTH (the M shortcut)."""
 
         if self.mode == self.PINCH_MODE:
-            self.mode = self.DWELL_MODE
+            self.set_mode(self.DWELL_MODE)
         elif self.mode == self.DWELL_MODE:
-            self.mode = self.DEPTH_MODE
+            self.set_mode(self.DEPTH_MODE)
         else:
-            self.mode = self.PINCH_MODE
+            self.set_mode(self.PINCH_MODE)
+
+    def set_mode(self, mode):
+        """Switch to the given activation mode (no-op if already active)."""
+
+        if mode == self.mode:
+            return
+        self.mode = mode
 
         # Reset transient activation state across all modes.
         self.wait_for_release = True
@@ -408,7 +491,7 @@ class VirtualKeyboard:
         self.depth_press_active = False
         self.depth_pressed_key = None
 
-        # The key under the finger (e.g. MODE itself) must be left
+        # The key under the finger (e.g. a settings mode button) must be left
         # before it can be pressed in dwell mode
         self.dwell_key = self.last_hovered_label
         self.dwell_start_time = time.monotonic()
@@ -539,12 +622,13 @@ class VirtualKeyboard:
 
     def handle_key_action(self, key_label):
 
-        # Modal buttons: close the modal, then run the button's action
-        # (closing first lets an action open another modal)
+        # Modal buttons: a closing button closes the modal first, then runs
+        # its action (closing first lets an action open another modal)
         if self.active_modal is not None:
-            if ConfirmModal.is_button(key_label):
-                modal = self.active_modal
-                self.close_modal()
+            modal = self.active_modal
+            if modal.is_button(key_label):
+                if modal.closes_on(key_label):
+                    self.close_modal()
                 modal.handle(key_label)
             return
 
@@ -577,8 +661,14 @@ class VirtualKeyboard:
             case self.QUIT:
                 self.open_modal(self.quit_modal)
 
+            case self.SETTINGS:
+                self.open_modal(self.settings_modal)
+
             case self.NUMPAD:
                 self.numpad_visible = not self.numpad_visible
+                # The keyboard shifts to make room, so don't let the same
+                # pinch/dwell press whatever key slid under the finger
+                self.guard_next_press()
 
             case self.LANG:
                 self.toggle_language()
@@ -691,7 +781,7 @@ class VirtualKeyboard:
                     key.get("text")
                     or self.get_display_label(key["label"])
                 )
-                self.draw_label(frame, key, text, (40, 40, 40))
+                self.draw_key_content(frame, key, text, (40, 40, 40))
                 continue
 
             if (
@@ -732,13 +822,12 @@ class VirtualKeyboard:
             )
 
             text = key.get("text") or self.get_display_label(key["label"])
-            self.draw_label(frame, key, text, color)
+            self.draw_key_content(frame, key, text, color)
 
         if self.active_modal is None:
-            mode_right = self.draw_mode(frame)
-            lang_right = self.draw_language(frame, mode_right + self.gap)
-            shift_right = self.draw_shift_status(frame, lang_right + self.gap)
-            self.draw_copy_feedback(frame, shift_right + self.gap)
+            # Mode is shown at the bottom-right (pipeline); language and
+            # SHIFT/CAPS show on the keys themselves
+            self.draw_copy_feedback(frame, 50)
 
         return frame
 
@@ -746,20 +835,23 @@ class VirtualKeyboard:
         """Translucent gray panel behind the keyboard (and the numpad)."""
 
         height, width, _ = frame.shape
-        start_y = height - self.POSITION_Y
+        start_x, start_y = self.get_origin(frame.shape)
 
         numpad = (
-            self.get_numpad_keys(width, start_y)
+            self.get_numpad_keys(start_x, start_y)
             if self.numpad_visible else []
         )
-        numpad_spots = {(key["x"], key["y"]) for key in numpad}
+        side = self.get_side_keys(width, start_y)
+        own_panel = {(key["x"], key["y"]) for key in numpad + side}
         main = [
             key for key in self.get_keys(frame.shape)
             if key["label"] != self.QUIT
-            and (key["x"], key["y"]) not in numpad_spots
+            and (key["x"], key["y"]) not in own_panel
         ]
 
-        for group in (main, numpad):
+        # Numpad sits right next to the icon column: one shared panel, so the
+        # translucent panels don't overlap into a darker strip
+        for group in (main, numpad + side):
             if group:
                 self.blend_panel(frame, group)
 
@@ -792,6 +884,51 @@ class VirtualKeyboard:
             return label
 
         return self.DISPLAY_LABELS.get(label, label)
+
+    def draw_key_content(self, frame, key, text, color):
+        """Icon keys (settings, clear) show an icon; others text."""
+
+        if key["label"] == self.SETTINGS:
+            self.draw_gear(frame, key, color)
+        elif key["label"] == self.CLEAR:
+            self.draw_trash_icon(frame, key, color)
+        else:
+            self.draw_label(frame, key, text, color)
+
+    @staticmethod
+    def key_center(key):
+        return key["x"] + key["width"] // 2, key["y"] + key["height"] // 2
+
+    def draw_trash_icon(self, frame, key, color):
+        """A trash can: clears all the typed text."""
+
+        cx, cy = self.key_center(key)
+        half = min(key["width"], key["height"]) // 4  # ~12 px at 50 px
+
+        lid_y = cy - half + 2
+        cv2.line(frame, (cx - half - 2, lid_y), (cx + half + 2, lid_y), color, 2)
+        cv2.rectangle(frame, (cx - 4, lid_y - 4), (cx + 4, lid_y), color, 2)
+        cv2.rectangle(frame, (cx - half + 2, lid_y + 3), (cx + half - 2, cy + half + 2), color, 2)
+        for dx in (-4, 4):
+            cv2.line(frame, (cx + dx, lid_y + 8), (cx + dx, cy + half - 3), color, 1)
+
+    def draw_gear(self, frame, key, color):
+        center = self.key_center(key)
+        radius = min(key["width"], key["height"]) // 4 - 1
+        teeth = 8
+        for i in range(teeth):
+            angle = 2 * math.pi * i / teeth
+            inner = (
+                int(center[0] + radius * math.cos(angle)),
+                int(center[1] + radius * math.sin(angle)),
+            )
+            outer = (
+                int(center[0] + (radius + 6) * math.cos(angle)),
+                int(center[1] + (radius + 6) * math.sin(angle)),
+            )
+            cv2.line(frame, inner, outer, color, 4)
+        cv2.circle(frame, center, radius, color, 3)
+        cv2.circle(frame, center, radius // 3, color, 2)
 
     def draw_label(self, frame, key, text, color):
         """Draw text centered in the key, shrinking it if it is too wide."""
@@ -838,9 +975,6 @@ class VirtualKeyboard:
 
         return right
 
-    def draw_mode(self, frame):
-        return self.draw_status_box(frame, f"Mode: {self.mode} (M)", 50)
-
     def format_depth_debug(self, depth_state):
         if not depth_state:
             return "Depth: --"
@@ -851,15 +985,6 @@ class VirtualKeyboard:
         delta = depth_state.get("delta")
         state = depth_state.get("state", "released")
         return f"Depth z:{z:+.3f} base:{baseline:+.3f} d:{delta:+.3f} {state}"
-
-    def draw_language(self, frame, x):
-        return self.draw_status_box(
-            frame, f"Language: {self.language} (L)", x
-        )
-
-    def draw_shift_status(self, frame, x):
-        state = "ON" if self.shift_active else "off"
-        return self.draw_status_box(frame, f"Shift: {state}", x)
 
     def draw_copy_feedback(self, frame, x):
         if not self.copy_feedback:
