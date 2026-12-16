@@ -103,9 +103,10 @@ class TestKeyboardLayout(unittest.TestCase):
         self.assertTrue(kb.keyboard_visible)
         self.assertEqual(kb.typed_text, "")
 
-    def test_text_box_is_not_a_key_while_keyboard_shows(self):
+    def test_text_box_is_a_key_while_keyboard_shows(self):
+        # Pressing it then just moves the caret
         kb, keys = self.keys()
-        self.assertNotIn(kb.TEXT_BOX, [k["label"] for k in keys])
+        self.assertIn(kb.TEXT_BOX, [k["label"] for k in keys])
 
     def test_showing_keyboard_guards_next_press(self):
         kb = VirtualKeyboard()
