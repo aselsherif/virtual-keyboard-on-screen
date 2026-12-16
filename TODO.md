@@ -157,11 +157,6 @@ Follow [docs/evaluation-plan.md](docs/evaluation-plan.md).
 
 ## 📝 5. Documentation and delivery
 
-- [ ] 🟠 **Update the README.** It still says CAPS is on by default, and
-  ```
-  doesn't mention the numpad, the Arabic keyboard, the quit dialog or
-  the pressed-key effect.
-  ```
 - [ ] 🟠 Record a **demo video** of typing in each mode.
 - [ ] 🔴 Write the **project report**: approach, design decisions,
   ```
