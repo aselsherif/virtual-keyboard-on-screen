@@ -1,9 +1,6 @@
 
-import cv2
 import math
 from pathlib import Path
-
-import mediapipe as mp
 
 # Resolved from this file, so the app works from any working directory
 DEFAULT_MODEL_PATH = (
@@ -13,7 +10,11 @@ DEFAULT_MODEL_PATH = (
 
 class HandTracker:
 
-    DEFAULT_PINCHING_DISTANCE = 30
+    # Pinch threshold as a ratio of hand size (thumb-index distance / hand size).
+    # At arm's length on a 1280x720 frame the wrist-to-middle-knuckle distance
+    # (landmarks 0 -> 9) is typically ~175 px. The old fixed 30 px threshold
+    # gives 30 / 175 ~= 0.17, so 0.17 preserves the same feel for an average hand.
+    DEFAULT_PINCH_RATIO = 0.17
 
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
@@ -34,6 +35,9 @@ class HandTracker:
         tracking_confidence=0.7,
         mark_pinch=False
     ):
+        # Import MediaPipe lazily so pure-math helpers (hand size / pinch
+        # ratio) can be tested without the webcam/runtime dependencies.
+        import mediapipe as mp
 
         # Access MediaPipe Tasks API
         self.base_options = mp.tasks.BaseOptions
@@ -57,6 +61,8 @@ class HandTracker:
         )
 
     def detect(self, frame, timestamp_ms):
+        import cv2
+        import mediapipe as mp
 
         # Convert OpenCV BGR image to RGB
         rgb_frame = cv2.cvtColor(
@@ -79,6 +85,7 @@ class HandTracker:
         return results
 
     def draw_landmarks(self, frame, results):
+        import cv2
 
         height, width, _ = frame.shape
 
@@ -154,30 +161,67 @@ class HandTracker:
 
         return x, y
 
-    def is_pinching(self, results, frame_shape, threshold = DEFAULT_PINCHING_DISTANCE):
+    def get_hand_size(self, results, frame_shape):
+        """Distance in pixels from wrist (0) to middle-finger knuckle (9).
 
+        Uses frame width/height separately because frames are not square.
+        Returns None when no hand is detected or the size is too small to
+        use as a stable reference.
+        """
         if not results.hand_landmarks:
-            return False
+            return None
 
         hand_landmarks = results.hand_landmarks[0]
+        wrist = hand_landmarks[0]
+        middle_knuckle = hand_landmarks[9]
 
+        height, width = frame_shape[:2]
+
+        wrist_x = wrist.x * width
+        wrist_y = wrist.y * height
+        middle_x = middle_knuckle.x * width
+        middle_y = middle_knuckle.y * height
+
+        size = math.hypot(middle_x - wrist_x, middle_y - wrist_y)
+        if size < 1:
+            return None
+
+        return size
+
+    def get_pinch_ratio(self, results, frame_shape):
+        """Thumb-index distance divided by hand size, or None if unavailable."""
+        if not results.hand_landmarks:
+            return None
+
+        hand_size = self.get_hand_size(results, frame_shape)
+        if hand_size is None:
+            return None
+
+        hand_landmarks = results.hand_landmarks[0]
         thumb_tip = hand_landmarks[4]
         index_tip = hand_landmarks[8]
 
-        height, width, _ = frame_shape
+        height, width = frame_shape[:2]
 
-        thumb_x = int(thumb_tip.x * width)
-        thumb_y = int(thumb_tip.y * height)
+        thumb_x = thumb_tip.x * width
+        thumb_y = thumb_tip.y * height
+        index_x = index_tip.x * width
+        index_y = index_tip.y * height
 
-        index_x = int(index_tip.x * width)
-        index_y = int(index_tip.y * height)
+        distance = math.hypot(index_x - thumb_x, index_y - thumb_y)
+        return distance / hand_size
 
-        distance = math.hypot(
-            index_x - thumb_x,
-            index_y - thumb_y
-        )
+    def is_pinching(self, results, frame_shape, threshold=DEFAULT_PINCH_RATIO):
+        """True when the thumb-index pinch ratio is below the threshold.
 
-        return distance < threshold
+        The threshold is a ratio (thumb-index distance / hand size), not pixels,
+        so the same gesture works for different hand sizes and camera distances.
+        """
+        ratio = self.get_pinch_ratio(results, frame_shape)
+        if ratio is None:
+            return False
+
+        return ratio < threshold
 
     def close(self):
         self.landmarker.close()

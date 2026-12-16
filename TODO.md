@@ -39,11 +39,11 @@ Our guide for the rest of the project. Tick items as they're done
 
 🔴 Named as a challenge in the requirements.
 
-- [ ] Make the pinch **relative to the hand's size**. Divide the
+- [x] Make the pinch **relative to the hand's size**. Divide the
       thumb–index distance by a hand measurement, such as wrist to middle
       knuckle (landmarks 0 → 9), instead of using a fixed
       `DEFAULT_PINCHING_DISTANCE` in pixels.
-- [ ] Apply the same idea to the depth threshold.
+- [ ] Apply the same idea to the depth threshold. (No depth-press code exists on `main`; `get_hand_size()` is reusable for when it lands.)
 - [ ] Test with small, medium and large hands (at least 3 people).
 
 ### 📏 Distance between the camera and the hand

@@ -33,9 +33,11 @@ def process_frame(frame, tracker, keyboard):
         frame.shape
     )
 
-    is_pinching = tracker.is_pinching(
-        results,
-        frame.shape
+    pinch_ratio = tracker.get_pinch_ratio(results, frame.shape)
+    pinch_threshold = tracker.DEFAULT_PINCH_RATIO
+    is_pinching = (
+        pinch_ratio is not None
+        and pinch_ratio < pinch_threshold
     )
 
     keyboard.update(
@@ -70,6 +72,19 @@ def process_frame(frame, tracker, keyboard):
             frame,
             f"X: {x}, Y: {y}",
             (x + 20, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (255, 255, 255),
+            2
+        )
+
+    # Show the live pinch ratio for tuning. Placed on the status line, to
+    # the right of the mode/language boxes, so it stays off the keyboard keys.
+    if pinch_ratio is not None:
+        cv2.putText(
+            frame,
+            f"Pinch: {pinch_ratio:.2f} / {pinch_threshold:.2f}",
+            (430, 135),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
             (255, 255, 255),
