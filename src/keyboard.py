@@ -57,7 +57,7 @@ class VirtualKeyboard:
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
-        # Icon buttons (CLEAR, SETTINGS) on the right edge
+        # Icon buttons (COPY, CLEAR, SETTINGS) on the right edge
         self.side_key_size = 50
         # Translucent gray panel behind the keys (BGR, 0..1 opacity)
         self.panel_color = (128, 128, 128)
@@ -212,10 +212,9 @@ class VirtualKeyboard:
         special_keys = [
             (self.SHIFT, fixed),
             (self.CAPS, fixed),
-            (self.SPACE, row_width - 5 * fixed - 5 * self.gap),
+            (self.SPACE, row_width - 4 * fixed - 4 * self.gap),
             (self.ENTER, fixed),
             (self.BKSP, fixed),
-            (self.COPY, fixed),
         ]
 
         x = start_x
@@ -244,7 +243,7 @@ class VirtualKeyboard:
         return width - 50 - self.side_key_size
 
     def get_side_keys(self, width, start_y):
-        """CLEAR and SETTINGS icon buttons, stacked on the right edge
+        """COPY, CLEAR and SETTINGS icon buttons, stacked on the right edge
         from the action bar's row down."""
 
         size = self.side_key_size
@@ -252,7 +251,7 @@ class VirtualKeyboard:
         y = start_y - self.key_height - self.gap
 
         keys = []
-        for label in (self.CLEAR, self.SETTINGS):
+        for label in (self.COPY, self.CLEAR, self.SETTINGS):
             keys.append({
                 "label": label,
                 "x": x,
@@ -886,10 +885,12 @@ class VirtualKeyboard:
         return self.DISPLAY_LABELS.get(label, label)
 
     def draw_key_content(self, frame, key, text, color):
-        """Icon keys (settings, clear) show an icon; others text."""
+        """Icon keys (settings, copy, clear) show an icon; others text."""
 
         if key["label"] == self.SETTINGS:
             self.draw_gear(frame, key, color)
+        elif key["label"] == self.COPY:
+            self.draw_copy_icon(frame, key, color)
         elif key["label"] == self.CLEAR:
             self.draw_trash_icon(frame, key, color)
         else:
@@ -898,6 +899,20 @@ class VirtualKeyboard:
     @staticmethod
     def key_center(key):
         return key["x"] + key["width"] // 2, key["y"] + key["height"] // 2
+
+    def draw_copy_icon(self, frame, key, color):
+        """Two overlapping pages: copies the typed text."""
+
+        cx, cy = self.key_center(key)
+        w, h, shift = 16, 20, 6  # Page size and offset at 50 px
+        # Back page (top-left), drawn as two edges so the front page
+        # doesn't look crossed out
+        bx, by = cx - w // 2 - shift // 2, cy - h // 2 - shift // 2
+        cv2.line(frame, (bx, by), (bx + w, by), color, 2)
+        cv2.line(frame, (bx, by), (bx, by + h), color, 2)
+        # Front page (bottom-right)
+        fx, fy = bx + shift, by + shift
+        cv2.rectangle(frame, (fx, fy), (fx + w, fy + h), color, 2)
 
     def draw_trash_icon(self, frame, key, color):
         """A trash can: clears all the typed text."""
