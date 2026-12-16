@@ -55,6 +55,10 @@ class VirtualKeyboard:
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
+        # Translucent gray panel behind the keys (BGR, 0..1 opacity)
+        self.panel_color = (128, 128, 128)
+        self.panel_opacity = 0.4
+        self.panel_padding = 15
         self.typed_text = ""
         self.caps_lock = False  # Lowercase by default
         # One-shot SHIFT: capitalizes next applicable English letter only.
@@ -663,6 +667,8 @@ class VirtualKeyboard:
 
         if self.active_modal is not None:
             self.active_modal.draw_background(frame)
+        else:
+            self.draw_keyboard_background(frame)
 
         for key in self.get_keys(frame.shape):
 
@@ -735,6 +741,46 @@ class VirtualKeyboard:
             self.draw_copy_feedback(frame, shift_right + self.gap)
 
         return frame
+
+    def draw_keyboard_background(self, frame):
+        """Translucent gray panel behind the keyboard (and the numpad)."""
+
+        height, width, _ = frame.shape
+        start_y = height - self.POSITION_Y
+
+        numpad = (
+            self.get_numpad_keys(width, start_y)
+            if self.numpad_visible else []
+        )
+        numpad_spots = {(key["x"], key["y"]) for key in numpad}
+        main = [
+            key for key in self.get_keys(frame.shape)
+            if key["label"] != self.QUIT
+            and (key["x"], key["y"]) not in numpad_spots
+        ]
+
+        for group in (main, numpad):
+            if group:
+                self.blend_panel(frame, group)
+
+    def blend_panel(self, frame, keys):
+        height, width, _ = frame.shape
+        pad = self.panel_padding
+
+        x1 = max(min(key["x"] for key in keys) - pad, 0)
+        y1 = max(min(key["y"] for key in keys) - pad, 0)
+        x2 = min(max(key["x"] + key["width"] for key in keys) + pad, width)
+        y2 = min(max(key["y"] + key["height"] for key in keys) + pad, height)
+        if x2 <= x1 or y2 <= y1:
+            return
+
+        region = frame[y1:y2, x1:x2]
+        gray = region.copy()
+        gray[:] = self.panel_color
+        cv2.addWeighted(
+            gray, self.panel_opacity, region, 1 - self.panel_opacity, 0,
+            dst=region
+        )
 
     def get_display_label(self, label):
         """Letters follow current case state (CAPS XOR one-shot SHIFT)."""
