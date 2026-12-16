@@ -120,9 +120,9 @@ def _draw_status_messages(frame, status, keyboard):
         return
 
     # Place under the mode/language status boxes (y=110..145), left side.
-    # Keep away from text area (top) and keyboard (bottom).
+    # In DEPTH mode move warnings down so the depth debug box stays readable.
     x = 50
-    y = 180
+    y = 220 if keyboard.mode == getattr(keyboard, "DEPTH_MODE", "DEPTH") else 180
     for text, color in messages:
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
         cv2.rectangle(frame, (x - 8, y - th - 8), (x + tw + 8, y + 8), (0, 0, 0), cv2.FILLED)
@@ -170,11 +170,22 @@ def process_frame(frame, tracker, keyboard, status_tracker=None):
         results,
         frame.shape
     )
+    depth_press_event = False
+    depth_state = tracker.get_depth_state()
+    if keyboard.mode == keyboard.DEPTH_MODE:
+        depth_press_event, depth_state = tracker.detect_depth_press(results)
+    else:
+        # Keep tracker state clean when leaving depth mode.
+        if depth_state.get("available") or depth_state.get("pressed"):
+            tracker.reset_depth_state(keep_baseline=False)
 
     keyboard.update(
         hovered_key,
-        is_pinching
+        is_pinching=is_pinching,
+        is_depth_press=depth_press_event,
     )
+    if keyboard.mode == keyboard.DEPTH_MODE:
+        keyboard.sync_depth_release(depth_state.get("pressed", False))
 
     # Text area first, so a modal can dim it
     keyboard.draw_text_area(frame)
@@ -209,6 +220,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None):
             2
         )
 
+    keyboard.draw_depth_debug(frame, depth_state if keyboard.mode == keyboard.DEPTH_MODE else None)
     _draw_status_messages(frame, tracker_status, keyboard)
 
     return frame
