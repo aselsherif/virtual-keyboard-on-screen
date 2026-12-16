@@ -31,7 +31,7 @@ from modal import ConfirmModal
 
 class TestKeyboardUsability(unittest.TestCase):
     def make_keyboard(self):
-        return VirtualKeyboard(position_x=100, position_y=300, show_quit_key=True)
+        return VirtualKeyboard(show_quit_key=True)
 
     def press(self, kb, label):
         kb.handle_key_action(label)

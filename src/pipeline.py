@@ -104,38 +104,46 @@ def _get_status_tracker():
     return _default_status_tracker
 
 
-def _draw_status_messages(frame, status, keyboard):
-    """Draw warnings below status boxes, above keyboard area.
+def _draw_status_messages(frame, status, keyboard, distance_warning=None,
+                          margin=20, gap=10):
+    """Stack the mode indicator and the hand, lighting and distance hints
+    in the bottom-right corner.
 
-    Returns the bottom y of the last drawn box (0 if nothing was drawn), so
-    other hints can be placed below without overlapping.
+    The mode indicator always sits in the corner and hints stack above
+    it, so they never overlap. Returns the left x of the column (the frame
+    width if nothing was drawn), so the bottom metrics bar can stop short
+    of it.
     """
-    if not status or keyboard.active_modal is not None:
-        return 0
-    messages = []
-    if status.get("low_lighting"):
+    width = frame.shape[1]
+    if keyboard.active_modal is not None:
+        return width
+
+    messages = [(f"Mode: {keyboard.mode} (M)", (0, 255, 0))]
+    if status and status.get("low_lighting"):
         messages.append(("Low lighting", (0, 165, 255)))
-    if status.get("no_hand"):
+    if status and status.get("no_hand"):
         # Show "No hand detected" whenever no hand is detected.
         # In dark frames we still show low lighting too so the user can tell
         # the likely cause.
         messages.append(("No hand detected", (0, 255, 255)))
+    if distance_warning:
+        color = (0, 255, 255) if distance_warning == "Move closer" else (0, 165, 255)
+        messages.append((f"Distance: {distance_warning}", color))
 
-    if not messages:
-        return 0
-
-    # Place under the mode/language status boxes (y=110..145), left side.
-    # In DEPTH mode move warnings down so the depth debug box stays readable.
-    x = 50
-    y = 220 if keyboard.mode == getattr(keyboard, "DEPTH_MODE", "DEPTH") else 180
-    bottom = 0
+    font, scale, thickness, pad, box_h = cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2, 10, 38
+    right = width - margin
+    bottom = frame.shape[0] - margin
+    left_edge = width
+    # Bottom-up, so the first message (the mode) sits in the corner.
     for text, color in messages:
-        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
-        cv2.rectangle(frame, (x - 8, y - th - 8), (x + tw + 8, y + 8), (0, 0, 0), cv2.FILLED)
-        cv2.putText(frame, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
-        bottom = y + 8
-        y += th + 18
-    return bottom
+        (text_w, _), _ = cv2.getTextSize(text, font, scale, thickness)
+        left = right - text_w - 2 * pad
+        top = bottom - box_h
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 0, 0), cv2.FILLED)
+        cv2.putText(frame, text, (left + pad, top + 27), font, scale, color, thickness)
+        left_edge = min(left_edge, left)
+        bottom = top - gap
+    return left_edge
 
 
 _default_metrics = None
@@ -149,28 +157,39 @@ def _get_default_metrics():
     return _default_metrics
 
 
-def _draw_performance_metrics(frame, text):
-    """Draw the metrics overlay outside the measured processing time."""
-    x, y = 900, 180
-    (text_width, text_height), _ = cv2.getTextSize(
-        text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
-    )
-    cv2.rectangle(
-        frame,
-        (x - 10, y - text_height - 10),
-        (x + text_width + 10, y + 10),
-        (0, 0, 0),
-        cv2.FILLED
-    )
-    cv2.putText(
-        frame,
-        text,
-        (x, y),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.6,
-        (0, 255, 255),
-        2
-    )
+def _draw_bottom_metrics(frame, texts, margin=20, gap=10, right_limit=None):
+    """Draw metric boxes left to right along the bottom of the frame.
+
+    A box that would run past ``right_limit`` (default: the right margin)
+    wraps onto a new row above.
+    """
+    font, scale, thickness, pad = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2, 10
+    height, width = frame.shape[:2]
+    limit = width - margin if right_limit is None else min(width - margin, right_limit)
+
+    rows = [[]]
+    row_width = 0
+    for text in texts:
+        (text_w, _), _ = cv2.getTextSize(text, font, scale, thickness)
+        box_w = text_w + 2 * pad
+        if rows[-1] and margin + row_width + box_w > limit:
+            rows.append([])
+            row_width = 0
+        rows[-1].append((text, box_w))
+        row_width += box_w + gap
+
+    box_h = 35
+    bottom = height - margin
+    for row in reversed(rows):
+        top = bottom - box_h
+        x = margin
+        for text, box_w in row:
+            cv2.rectangle(frame, (x, top), (x + box_w, bottom), (0, 0, 0), cv2.FILLED)
+            cv2.putText(
+                frame, text, (x + pad, top + 25), font, scale, (0, 255, 255), thickness
+            )
+            x += box_w + gap
+        bottom = top - gap
 
 
 def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
@@ -201,6 +220,16 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         frame,
         timestamp_ms
     )
+
+    # Hand gestures (can be turned off in settings): two open palms facing
+    # the screen show the keyboard; a right fist held for 1 s hides it
+    if keyboard.gestures_enabled and keyboard.active_modal is None:
+        if tracker.update_open_palms(results):
+            keyboard.set_keyboard_visible(True)
+        if tracker.update_right_fist(results):
+            keyboard.set_keyboard_visible(False)
+    else:
+        tracker.reset_gestures()
 
     hand_detected = bool(results.hand_landmarks)
     brightness = frame_brightness(frame)
@@ -279,64 +308,25 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
             2
         )
 
-    keyboard.draw_depth_debug(frame, depth_state if keyboard.mode == keyboard.DEPTH_MODE else None)
-    status_bottom = _draw_status_messages(frame, tracker_status, keyboard)
-
-    # Show the live pinch ratio for tuning. Placed on the status line, to
-    # the right of the mode/language boxes, so it stays off the keyboard keys.
-    if pinch_ratio is not None:
-        cv2.putText(
-            frame,
-            f"Pinch: {pinch_ratio:.2f} / {pinch_threshold:.2f}",
-            (430, 135),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            (255, 255, 255),
-            2
-        )
-
-    # Relative distance warning (not shown when no hand is detected or when a
-    # modal is open, to avoid misleading/overlapping UI).
+    # Distance hint is skipped when no hand is detected (the tracker gives
+    # no warning then), to avoid misleading/overlapping UI.
     warning = distance_status.get("warning") if distance_status else None
-    if warning and keyboard.active_modal is None:
-        text = f"Distance: {warning}"
-        (text_w, text_h), _ = cv2.getTextSize(
-            text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
-        )
-        x = 50
-        # Stack below the hand/lighting warnings (and, in DEPTH mode, below
-        # the depth debug box) so they never overlap.
-        min_y = 220 if keyboard.mode == keyboard.DEPTH_MODE else 175
-        y = max(min_y, status_bottom + text_h + 18)
-        # Keep the hint above the keyboard area. If the layout is tight, fall
-        # back to the right side of the status line.
-        keys = keyboard.get_keys(frame.shape)
-        keyboard_top = min(key["y"] for key in keys) if keys else frame.shape[0]
-        if y + 10 > keyboard_top:
-            x = 700
-            y = 135
-        cv2.rectangle(
-            frame,
-            (x - 10, y - text_h - 10),
-            (x + text_w + 10, y + 10),
-            (0, 0, 0),
-            cv2.FILLED
-        )
-        color = (0, 255, 255) if warning == "Move closer" else (0, 165, 255)
-        cv2.putText(
-            frame,
-            text,
-            (x, y),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            color,
-            2
-        )
+    hints_left = _draw_status_messages(
+        frame, tracker_status, keyboard, distance_warning=warning
+    )
 
     # Measure after all app work (tracking, typing and UI drawing), but
     # before the metrics overlay itself, so the overlay is not counted.
     processing_seconds = time.perf_counter() - processing_start
     fps, processing_ms = performance.update(processing_seconds, frame_start)
-    _draw_performance_metrics(frame, format_metrics(fps, processing_ms))
+
+    # All live metrics sit in one bar at the bottom of the screen.
+    metric_texts = [format_metrics(fps, processing_ms)]
+    if pinch_ratio is not None:
+        metric_texts.append(f"Pinch: {pinch_ratio:.2f} / {pinch_threshold:.2f}")
+    if keyboard.mode == keyboard.DEPTH_MODE:
+        metric_texts.append(keyboard.format_depth_debug(depth_state))
+    if keyboard.show_metrics:
+        _draw_bottom_metrics(frame, metric_texts, right_limit=hints_left - 10)
 
     return frame

@@ -31,11 +31,7 @@ class KeyboardProcessor(VideoProcessorBase):
 
     def __init__(self):
         self.tracker = HandTracker(mark_pinch=True)
-        self.keyboard = VirtualKeyboard(
-            position_x=100,
-            position_y=500,
-            show_quit_key=False
-        )
+        self.keyboard = VirtualKeyboard(show_quit_key=False)
         self.status_tracker = FrameStatusTracker()
         self.metrics = PerformanceTracker()
         # recv() runs on a worker thread, the buttons on Streamlit's thread

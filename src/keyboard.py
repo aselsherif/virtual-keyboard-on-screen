@@ -1,9 +1,10 @@
 
 import cv2
+import math
 import time
 import unicodedata
 
-from modal import ConfirmModal
+from modal import ConfirmModal, SettingsModal
 from clipboard import ClipboardError, copy_text
 
 class VirtualKeyboard:
@@ -19,6 +20,9 @@ class VirtualKeyboard:
     NUMPAD = "NUMPAD"
     LANG = "LANG"
     COPY = "COPY"
+    SETTINGS = "SETTINGS"
+    KEYBOARD = "KEYBOARD"  # Show/hide the keyboard
+    TEXT_BOX = "TEXT_BOX"  # The text area: pressing it places the caret
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
@@ -51,11 +55,32 @@ class VirtualKeyboard:
     DWELL_MODE = "DWELL"  # Hold the finger on a key to press
     DEPTH_MODE = "DEPTH"  # Move index finger toward camera to press
 
-    def __init__(self, position_x=100, position_y=300, show_quit_key=True):
+    def __init__(self, show_quit_key=True):
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
+        # Hidden until the KEYBOARD button or the text box is pressed
+        self.keyboard_visible = False
+        # Icon buttons (KEYBOARD, COPY, CLEAR, SETTINGS) on the right edge
+        self.side_key_size = 50
+        # Translucent gray panel behind the keys (BGR, 0..1 opacity)
+        self.panel_color = (128, 128, 128)
+        self.panel_opacity = 0.4
+        self.panel_padding = 15
         self.typed_text = ""
+        # Caret (where typing goes) as an index into typed_text;
+        # None means "at the end", so it follows newly typed text
+        self.cursor = None
+        # Last finger position and frame size seen by get_hovered_key,
+        # used to place the caret where the text box was pressed
+        self.last_finger_position = None
+        self.last_frame_shape = None
+        # Text box look (shared by drawing and caret placement)
+        self.text_font = cv2.FONT_HERSHEY_SIMPLEX
+        self.text_scale = 0.8
+        self.text_thickness = 2
+        self.text_padding = 10
+        self.text_line_height = 28
         self.caps_lock = False  # Lowercase by default
         # One-shot SHIFT: capitalizes next applicable English letter only.
         self.shift_active = False
@@ -64,6 +89,10 @@ class VirtualKeyboard:
         self.copy_feedback_until = 0.0
         self.copy_feedback_duration = 1.5
         self.quit_requested = False
+        # Settings (changed from the settings modal)
+        self.show_metrics = True
+        # Two open palms show the keyboard; a 1 s right fist hides it
+        self.gestures_enabled = True
         # The web app has no window to close, so it hides X (Q)
         self.show_quit_key = show_quit_key
 
@@ -74,6 +103,7 @@ class VirtualKeyboard:
             confirm_text="QUIT",
             on_confirm=self.request_quit
         )
+        self.settings_modal = SettingsModal(self)
         self.wait_for_release = False  # Pinch must be released first
         self.numpad_visible = False
 
@@ -103,8 +133,12 @@ class VirtualKeyboard:
         self.pressed_key = None
         self.pressed_time = None
 
-        self.POSITION_X = position_x 
-        self.POSITION_Y = position_y 
+        # Layout: the keyboard sits bottom-center, above a strip kept free
+        # for the metrics bar (bottom-left) and the mode/hint stack
+        # (bottom-right: up to 3 boxes of 38 px + gaps + 20 px margin)
+        self.bottom_reserve = 180
+        self.side_margin = 20
+        self.numpad_gap = 40  # Between the letters and the numpad
 
         # Current keyboard language
         self.language = self.ENGLISH
@@ -116,6 +150,43 @@ class VirtualKeyboard:
             list("123"),
         ]
 
+    def get_keyboard_width(self):
+        """Width of the letter rows, using the widest language so the
+        layout doesn't move when switching language."""
+
+        longest_row = max(
+            len(rows[0]) for rows in (self.ENGLISH_ROWS, self.ARABIC_ROWS)
+        )
+        return longest_row * (self.key_width + self.gap) - self.gap
+
+    def get_numpad_width(self):
+        return 3 * (self.key_width + self.gap) - self.gap
+
+    def get_origin(self, frame_shape):
+        """Top-left (x, y) of the letter rows.
+
+        Bottom: the SPACE row ends just above the reserved bottom strip.
+        Horizontal: centered on screen. With the numpad open, the letters
+        and numpad are moved together so the numpad stays left of the
+        icon column.
+        """
+
+        height, width, _ = frame_shape
+        step = self.key_height + self.gap
+        block_height = 3 * step + self.key_height  # 3 letter rows + SPACE row
+        start_y = height - self.bottom_reserve - block_height
+
+        group_width = self.get_keyboard_width()
+        if self.numpad_visible:
+            group_width += self.numpad_gap + self.get_numpad_width()
+
+        start_x = (width - group_width) // 2
+        right_limit = self.get_side_x(width) - self.gap
+        start_x = min(start_x, right_limit - group_width)
+        start_x = max(start_x, self.side_margin)
+
+        return start_x, start_y
+
     def get_keys(self, frame_shape):
         height, width, _ = frame_shape
 
@@ -123,8 +194,22 @@ class VirtualKeyboard:
         if self.active_modal is not None:
             return self.active_modal.get_keys(width, height)
 
-        start_x = self.POSITION_X
-        start_y = height - self.POSITION_Y
+        start_x, start_y = self.get_origin(frame_shape)
+
+        # The text box is pressable: it places the caret (and shows a
+        # hidden keyboard)
+        keys = [self.get_text_box_key(width)]
+        if self.keyboard_visible:
+            keys.extend(self.get_layout_keys(start_x, start_y))
+
+        keys.extend(self.get_side_keys(width, start_y))
+        if self.show_quit_key:
+            keys.append(self.get_quit_key(width))
+        return keys
+
+
+    def get_layout_keys(self, start_x, start_y):
+        """Letter rows, SPACE row, numpad and the EN/AR / NUMPAD bar."""
 
         keys = []
 
@@ -161,11 +246,9 @@ class VirtualKeyboard:
         special_keys = [
             (self.SHIFT, fixed),
             (self.CAPS, fixed),
-            (self.SPACE, row_width - 6 * fixed - 6 * self.gap),
+            (self.SPACE, row_width - 4 * fixed - 4 * self.gap),
             (self.ENTER, fixed),
             (self.BKSP, fixed),
-            (self.COPY, fixed),
-            (self.CLEAR, fixed),
         ]
 
         x = start_x
@@ -180,31 +263,61 @@ class VirtualKeyboard:
             x += key_width + self.gap
 
         if self.numpad_visible:
-            keys.extend(self.get_numpad_keys(width, start_y))
+            keys.extend(self.get_numpad_keys(start_x, start_y))
 
         keys.extend(self.get_action_bar_keys(start_x, start_y))
-        if self.show_quit_key:
-            keys.append(self.get_quit_key(width))
         return keys
 
+    def get_text_area_rect(self, width):
+        """(x1, y1, x2, y2) of the text box at the top."""
+        return 50, 30, self.get_quit_key(width)["x"] - self.gap, 100
+
+    def get_text_box_key(self, width):
+        x1, y1, x2, y2 = self.get_text_area_rect(width)
+        return {
+            "label": self.TEXT_BOX,
+            "x": x1,
+            "y": y1,
+            "width": x2 - x1,
+            "height": y2 - y1
+        }
+
+    def get_side_x(self, width):
+        """Left x of the right-edge icon column (right-aligned with X (Q))."""
+        return width - 50 - self.side_key_size
+
+    def get_side_keys(self, width, start_y):
+        """KEYBOARD, COPY, CLEAR and SETTINGS icon buttons, stacked on the
+        right edge from the action bar's row down. Always shown, so the
+        keyboard can be brought back."""
+
+        size = self.side_key_size
+        x = self.get_side_x(width)
+        y = start_y - self.key_height - self.gap
+
+        keys = []
+        for label in (self.KEYBOARD, self.COPY, self.CLEAR, self.SETTINGS):
+            keys.append({
+                "label": label,
+                "x": x,
+                "y": y,
+                "width": size,
+                "height": size
+            })
+            y += size + self.gap
+        return keys
 
     def get_action_bar_keys(self, start_x, start_y):
-        """MODE, EN/AR and NUMPAD, centered above the letter rows."""
+        """EN/AR and NUMPAD, centered above the letter rows."""
 
         bar_keys = [
-            (self.MODE, 160),
             (self.LANG, 160),
             (self.NUMPAD, 160),
         ]
 
         # Center over the widest layout, so the bar doesn't move when
         # switching language (the finger is still on EN/AR)
-        longest_row = max(
-            len(rows[0]) for rows in (self.ENGLISH_ROWS, self.ARABIC_ROWS)
-        )
-        keyboard_width = (
-            longest_row * (self.key_width + self.gap) - self.gap
-        )
+        keyboard_width = self.get_keyboard_width()
         bar_width = (
             sum(key_width for _, key_width in bar_keys)
             + self.gap * (len(bar_keys) - 1)
@@ -244,6 +357,20 @@ class VirtualKeyboard:
         self.active_modal = None
         self.guard_next_press()
 
+    def close_settings(self):
+        """Press DONE on the settings modal, if it's open (Enter shortcut)."""
+
+        if self.active_modal is self.settings_modal:
+            self.handle_key_action(SettingsModal.DONE)
+
+    def set_keyboard_visible(self, visible):
+        if visible == self.keyboard_visible:
+            return
+        self.keyboard_visible = visible
+        # Keys appear/disappear under the finger: don't let the same
+        # pinch/dwell press one of them
+        self.guard_next_press()
+
     def request_quit(self):
         self.quit_requested = True
 
@@ -263,12 +390,11 @@ class VirtualKeyboard:
         self.dwell_start_time = time.monotonic()
         self.dwell_fired = True
 
-    def get_numpad_keys(self, width, start_y):
-        """Numpad on the right edge, aligned with the letter rows."""
+    def get_numpad_keys(self, keyboard_x, start_y):
+        """Numpad just right of the letter rows, aligned with them."""
 
         step = self.key_width + self.gap
-        numpad_width = 3 * step - self.gap
-        start_x = width - 50 - numpad_width
+        start_x = keyboard_x + self.get_keyboard_width() + self.numpad_gap
 
         keys = []
         for row_index, row in enumerate(self.numpad_rows):
@@ -332,6 +458,14 @@ class VirtualKeyboard:
             self.ENTER,
             self.COPY,
             self.CLEAR,
+            self.SETTINGS,
+            self.KEYBOARD,
+            self.TEXT_BOX,
+            # Holding a pinch on -/+ in settings repeats; toggles must not.
+            *(SettingsModal.mode_label(mode) for mode in SettingsModal.MODES),
+            SettingsModal.METRICS,
+            SettingsModal.GESTURES,
+            SettingsModal.DONE,
         }
 
     def update_dwell(self, key):
@@ -389,13 +523,21 @@ class VirtualKeyboard:
         self.dwell_fired = True
 
     def toggle_mode(self):
+        """Cycle PINCH -> DWELL -> DEPTH (the M shortcut)."""
 
         if self.mode == self.PINCH_MODE:
-            self.mode = self.DWELL_MODE
+            self.set_mode(self.DWELL_MODE)
         elif self.mode == self.DWELL_MODE:
-            self.mode = self.DEPTH_MODE
+            self.set_mode(self.DEPTH_MODE)
         else:
-            self.mode = self.PINCH_MODE
+            self.set_mode(self.PINCH_MODE)
+
+    def set_mode(self, mode):
+        """Switch to the given activation mode (no-op if already active)."""
+
+        if mode == self.mode:
+            return
+        self.mode = mode
 
         # Reset transient activation state across all modes.
         self.wait_for_release = True
@@ -404,7 +546,7 @@ class VirtualKeyboard:
         self.depth_press_active = False
         self.depth_pressed_key = None
 
-        # The key under the finger (e.g. MODE itself) must be left
+        # The key under the finger (e.g. a settings mode button) must be left
         # before it can be pressed in dwell mode
         self.dwell_key = self.last_hovered_label
         self.dwell_start_time = time.monotonic()
@@ -535,12 +677,13 @@ class VirtualKeyboard:
 
     def handle_key_action(self, key_label):
 
-        # Modal buttons: close the modal, then run the button's action
-        # (closing first lets an action open another modal)
+        # Modal buttons: a closing button closes the modal first, then runs
+        # its action (closing first lets an action open another modal)
         if self.active_modal is not None:
-            if ConfirmModal.is_button(key_label):
-                modal = self.active_modal
-                self.close_modal()
+            modal = self.active_modal
+            if modal.is_button(key_label):
+                if modal.closes_on(key_label):
+                    self.close_modal()
                 modal.handle(key_label)
             return
 
@@ -553,16 +696,17 @@ class VirtualKeyboard:
                 self.caps_lock = not self.caps_lock
 
             case self.SPACE:
-                self.typed_text += " "
+                self.insert_text(" ")
 
             case self.ENTER:
-                self.typed_text += "\n"
+                self.insert_text("\n")
 
             case self.BKSP:
-                self.typed_text = self.typed_text[:-1]
+                self.delete_before_cursor()
 
             case self.CLEAR:
                 self.typed_text = ""
+                self.cursor = None
 
             case self.COPY:
                 self.copy_typed_text()
@@ -573,8 +717,21 @@ class VirtualKeyboard:
             case self.QUIT:
                 self.open_modal(self.quit_modal)
 
+            case self.SETTINGS:
+                self.open_modal(self.settings_modal)
+
+            case self.KEYBOARD:
+                self.set_keyboard_visible(not self.keyboard_visible)
+
+            case self.TEXT_BOX:
+                self.place_cursor_at_finger()
+                self.set_keyboard_visible(True)
+
             case self.NUMPAD:
                 self.numpad_visible = not self.numpad_visible
+                # The keyboard shifts to make room, so don't let the same
+                # pinch/dwell press whatever key slid under the finger
+                self.guard_next_press()
 
             case self.LANG:
                 self.toggle_language()
@@ -596,11 +753,45 @@ class VirtualKeyboard:
                         character = key_label
                     else:
                         character = key_label
-                self.typed_text += character
+                self.insert_text(character)
 
+
+    # --- Caret ---
+
+    def get_cursor_index(self):
+        """The caret as an index into typed_text (0..len)."""
+        if self.cursor is None:
+            return len(self.typed_text)
+        return max(0, min(self.cursor, len(self.typed_text)))
+
+    def insert_text(self, text):
+        index = self.get_cursor_index()
+        self.typed_text = self.typed_text[:index] + text + self.typed_text[index:]
+        if self.cursor is not None:
+            self.cursor = index + len(text)
+
+    def delete_before_cursor(self):
+        index = self.get_cursor_index()
+        if index == 0:
+            return
+        self.typed_text = self.typed_text[:index - 1] + self.typed_text[index:]
+        if self.cursor is not None:
+            self.cursor = index - 1
+
+    def place_cursor_at_finger(self):
+        """Move the caret to where the finger pressed the text box."""
+        if self.last_finger_position is None or self.last_frame_shape is None:
+            return
+        index = self.cursor_index_at(
+            self.last_finger_position, self.last_frame_shape[1]
+        )
+        if index is not None:
+            # At the very end: follow new text again
+            self.cursor = None if index >= len(self.typed_text) else index
 
     def clear_all(self):
         self.typed_text = ""
+        self.cursor = None
         self.current_key = None
         self.next_repeat_time = None
         self.shift_active = False
@@ -637,6 +828,9 @@ class VirtualKeyboard:
 
     def get_hovered_key(self, finger_position, frame_shape):
 
+        self.last_finger_position = finger_position
+        self.last_frame_shape = frame_shape
+
         if finger_position is None:
             return None
 
@@ -663,6 +857,8 @@ class VirtualKeyboard:
 
         if self.active_modal is not None:
             self.active_modal.draw_background(frame)
+        else:
+            self.draw_keyboard_background(frame)
 
         for key in self.get_keys(frame.shape):
 
@@ -670,6 +866,12 @@ class VirtualKeyboard:
             y = key["y"]
             width = key["width"]
             height = key["height"]
+
+            # The text box draws itself; only show that it's pressable
+            if key["label"] == self.TEXT_BOX:
+                if hovered_key == key:
+                    self.draw_text_box_hover(frame, key)
+                continue
 
             # Active (pressed) effect: filled key, slightly pushed in
             if self.is_key_active(key):
@@ -685,13 +887,14 @@ class VirtualKeyboard:
                     key.get("text")
                     or self.get_display_label(key["label"])
                 )
-                self.draw_label(frame, key, text, (40, 40, 40))
+                self.draw_key_content(frame, key, text, (40, 40, 40))
                 continue
 
             if (
                 (key["label"] == self.CAPS and self.caps_lock)
                 or (key["label"] == self.SHIFT and self.shift_active)
                 or (key["label"] == self.NUMPAD and self.numpad_visible)
+                or (key["label"] == self.KEYBOARD and self.keyboard_visible)
             ):
                 color = (0, 255, 0)
 
@@ -726,15 +929,73 @@ class VirtualKeyboard:
             )
 
             text = key.get("text") or self.get_display_label(key["label"])
-            self.draw_label(frame, key, text, color)
+            self.draw_key_content(frame, key, text, color)
 
         if self.active_modal is None:
-            mode_right = self.draw_mode(frame)
-            lang_right = self.draw_language(frame, mode_right + self.gap)
-            shift_right = self.draw_shift_status(frame, lang_right + self.gap)
-            self.draw_copy_feedback(frame, shift_right + self.gap)
+            # Mode is shown at the bottom-right (pipeline); language and
+            # SHIFT/CAPS show on the keys themselves
+            self.draw_copy_feedback(frame, 50)
 
         return frame
+
+    def draw_text_box_hover(self, frame, key):
+        """Yellow outline (and dwell bar) on the hovered text box."""
+
+        x1, y1 = key["x"], key["y"]
+        x2, y2 = x1 + key["width"], y1 + key["height"]
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 3)
+        progress = self.get_dwell_progress()
+        if progress > 0:
+            cv2.rectangle(
+                frame,
+                (x1, y2 - 8),
+                (x1 + int(key["width"] * progress), y2),
+                (0, 255, 255),
+                cv2.FILLED
+            )
+
+    def draw_keyboard_background(self, frame):
+        """Translucent gray panel behind the keyboard (and the numpad)."""
+
+        height, width, _ = frame.shape
+        start_x, start_y = self.get_origin(frame.shape)
+
+        numpad = (
+            self.get_numpad_keys(start_x, start_y)
+            if self.numpad_visible and self.keyboard_visible else []
+        )
+        side = self.get_side_keys(width, start_y)
+        own_panel = {(key["x"], key["y"]) for key in numpad + side}
+        main = [
+            key for key in self.get_keys(frame.shape)
+            if key["label"] not in (self.QUIT, self.TEXT_BOX)
+            and (key["x"], key["y"]) not in own_panel
+        ]
+
+        # Numpad sits right next to the icon column: one shared panel, so the
+        # translucent panels don't overlap into a darker strip
+        for group in (main, numpad + side):
+            if group:
+                self.blend_panel(frame, group)
+
+    def blend_panel(self, frame, keys):
+        height, width, _ = frame.shape
+        pad = self.panel_padding
+
+        x1 = max(min(key["x"] for key in keys) - pad, 0)
+        y1 = max(min(key["y"] for key in keys) - pad, 0)
+        x2 = min(max(key["x"] + key["width"] for key in keys) + pad, width)
+        y2 = min(max(key["y"] + key["height"] for key in keys) + pad, height)
+        if x2 <= x1 or y2 <= y1:
+            return
+
+        region = frame[y1:y2, x1:x2]
+        gray = region.copy()
+        gray[:] = self.panel_color
+        cv2.addWeighted(
+            gray, self.panel_opacity, region, 1 - self.panel_opacity, 0,
+            dst=region
+        )
 
     def get_display_label(self, label):
         """Letters follow current case state (CAPS XOR one-shot SHIFT)."""
@@ -746,6 +1007,83 @@ class VirtualKeyboard:
             return label
 
         return self.DISPLAY_LABELS.get(label, label)
+
+    def draw_key_content(self, frame, key, text, color):
+        """Icon keys (settings, copy, clear) show an icon; others text."""
+
+        if key["label"] == self.SETTINGS:
+            self.draw_gear(frame, key, color)
+        elif key["label"] == self.KEYBOARD:
+            self.draw_keyboard_icon(frame, key, color)
+        elif key["label"] == self.COPY:
+            self.draw_copy_icon(frame, key, color)
+        elif key["label"] == self.CLEAR:
+            self.draw_trash_icon(frame, key, color)
+        else:
+            self.draw_label(frame, key, text, color)
+
+    @staticmethod
+    def key_center(key):
+        return key["x"] + key["width"] // 2, key["y"] + key["height"] // 2
+
+    def draw_keyboard_icon(self, frame, key, color):
+        """A small keyboard: outline, two rows of keys, a space bar."""
+
+        cx, cy = self.key_center(key)
+        w, h = 30, 20  # At 50 px
+        x1, y1 = cx - w // 2, cy - h // 2
+        cv2.rectangle(frame, (x1, y1), (x1 + w, y1 + h), color, 2)
+        for row in range(2):
+            y = y1 + 6 + row * 5
+            for col in range(4):
+                x = x1 + 6 + col * 6
+                cv2.rectangle(frame, (x, y), (x + 1, y + 1), color, cv2.FILLED)
+        cv2.line(frame, (cx - 6, y1 + h - 5), (cx + 6, y1 + h - 5), color, 2)
+
+    def draw_copy_icon(self, frame, key, color):
+        """Two overlapping pages: copies the typed text."""
+
+        cx, cy = self.key_center(key)
+        w, h, shift = 16, 20, 6  # Page size and offset at 50 px
+        # Back page (top-left), drawn as two edges so the front page
+        # doesn't look crossed out
+        bx, by = cx - w // 2 - shift // 2, cy - h // 2 - shift // 2
+        cv2.line(frame, (bx, by), (bx + w, by), color, 2)
+        cv2.line(frame, (bx, by), (bx, by + h), color, 2)
+        # Front page (bottom-right)
+        fx, fy = bx + shift, by + shift
+        cv2.rectangle(frame, (fx, fy), (fx + w, fy + h), color, 2)
+
+    def draw_trash_icon(self, frame, key, color):
+        """A trash can: clears all the typed text."""
+
+        cx, cy = self.key_center(key)
+        half = min(key["width"], key["height"]) // 4  # ~12 px at 50 px
+
+        lid_y = cy - half + 2
+        cv2.line(frame, (cx - half - 2, lid_y), (cx + half + 2, lid_y), color, 2)
+        cv2.rectangle(frame, (cx - 4, lid_y - 4), (cx + 4, lid_y), color, 2)
+        cv2.rectangle(frame, (cx - half + 2, lid_y + 3), (cx + half - 2, cy + half + 2), color, 2)
+        for dx in (-4, 4):
+            cv2.line(frame, (cx + dx, lid_y + 8), (cx + dx, cy + half - 3), color, 1)
+
+    def draw_gear(self, frame, key, color):
+        center = self.key_center(key)
+        radius = min(key["width"], key["height"]) // 4 - 1
+        teeth = 8
+        for i in range(teeth):
+            angle = 2 * math.pi * i / teeth
+            inner = (
+                int(center[0] + radius * math.cos(angle)),
+                int(center[1] + radius * math.sin(angle)),
+            )
+            outer = (
+                int(center[0] + (radius + 6) * math.cos(angle)),
+                int(center[1] + (radius + 6) * math.sin(angle)),
+            )
+            cv2.line(frame, inner, outer, color, 4)
+        cv2.circle(frame, center, radius, color, 3)
+        cv2.circle(frame, center, radius // 3, color, 2)
 
     def draw_label(self, frame, key, text, color):
         """Draw text centered in the key, shrinking it if it is too wide."""
@@ -792,9 +1130,6 @@ class VirtualKeyboard:
 
         return right
 
-    def draw_mode(self, frame):
-        return self.draw_status_box(frame, f"Mode: {self.mode} (M)", 50)
-
     def format_depth_debug(self, depth_state):
         if not depth_state:
             return "Depth: --"
@@ -805,21 +1140,6 @@ class VirtualKeyboard:
         delta = depth_state.get("delta")
         state = depth_state.get("state", "released")
         return f"Depth z:{z:+.3f} base:{baseline:+.3f} d:{delta:+.3f} {state}"
-
-    def draw_depth_debug(self, frame, depth_state, x=50, y=155):
-        """Show compact depth debug in DEPTH mode only."""
-        if self.mode != self.DEPTH_MODE or not depth_state:
-            return x
-        return self.draw_status_box(frame, self.format_depth_debug(depth_state), x, y=y)
-
-    def draw_language(self, frame, x):
-        return self.draw_status_box(
-            frame, f"Language: {self.language} (L)", x
-        )
-
-    def draw_shift_status(self, frame, x):
-        state = "ON" if self.shift_active else "off"
-        return self.draw_status_box(frame, f"Shift: {state}", x)
 
     def draw_copy_feedback(self, frame, x):
         if not self.copy_feedback:
@@ -834,26 +1154,28 @@ class VirtualKeyboard:
         if key is None:
             return
 
-        self.typed_text += key["label"]
+        self.insert_text(key["label"])
     
-    def get_text_lines(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
+    def get_text_layout(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
                         scale=0.8, thickness=2):
-        """Split typed_text into display lines for the text area.
+        """Split typed_text into display lines, each with the index in
+        typed_text where it starts: [(line, start), ...].
 
         Newlines from ENTER are preserved. When max_width is provided, long
-        lines are wrapped on whitespace when possible.
+        lines are wrapped on whitespace when possible (the space at a wrap
+        is not shown).
         """
         text = self.typed_text or ""
-        raw_lines = text.split("\n")
-        if max_width is None:
-            return raw_lines
-
-        lines = []
-        for raw in raw_lines:
-            if raw == "":
-                lines.append("")
+        layout = []
+        raw_start = 0
+        for raw in text.split("\n"):
+            if max_width is None or raw == "":
+                layout.append((raw, raw_start))
+                raw_start += len(raw) + 1
                 continue
+
             current = ""
+            current_start = raw_start
             for ch in raw:
                 candidate = current + ch
                 (candidate_w, _), _ = cv2.getTextSize(candidate, font, scale, thickness)
@@ -861,31 +1183,97 @@ class VirtualKeyboard:
                     # Prefer wrapping at the last space.
                     if " " in current:
                         break_at = current.rfind(" ")
-                        lines.append(current[:break_at])
+                        layout.append((current[:break_at], current_start))
                         current = current[break_at + 1:] + ch
+                        current_start += break_at + 1
                     else:
-                        lines.append(current)
+                        layout.append((current, current_start))
+                        current_start += len(current)
                         current = ch
                 else:
                     current = candidate
-            if current != "":
-                # If we broke on spaces there may be remainder in current only.
-                # Also wrap current itself if still too wide (single long token).
-                while current:
-                    (cw, _), _ = cv2.getTextSize(current, font, scale, thickness)
-                    if cw <= max_width or len(current) <= 1:
-                        lines.append(current)
+            # Also wrap the remainder itself if still too wide (single long token).
+            while current:
+                (cw, _), _ = cv2.getTextSize(current, font, scale, thickness)
+                if cw <= max_width or len(current) <= 1:
+                    layout.append((current, current_start))
+                    break
+                # Hard split a too-wide token.
+                split_at = len(current) - 1
+                while split_at > 1:
+                    (pw, _), _ = cv2.getTextSize(current[:split_at], font, scale, thickness)
+                    if pw <= max_width:
                         break
-                    # Hard split a too-wide token.
-                    split_at = len(current) - 1
-                    while split_at > 1:
-                        (pw, _), _ = cv2.getTextSize(current[:split_at], font, scale, thickness)
-                        if pw <= max_width:
-                            break
-                        split_at -= 1
-                    lines.append(current[:split_at])
-                    current = current[split_at:]
-        return lines or [""]
+                    split_at -= 1
+                layout.append((current[:split_at], current_start))
+                current = current[split_at:]
+                current_start += split_at
+            raw_start += len(raw) + 1
+        return layout or [("", 0)]
+
+    def get_text_lines(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
+                        scale=0.8, thickness=2):
+        """Display lines for the text area (see get_text_layout)."""
+        return [
+            line for line, _ in
+            self.get_text_layout(max_width, font, scale, thickness)
+        ]
+
+    def get_text_view(self, width):
+        """What the text box shows: its rect, the wrapped layout, the index
+        of the first visible line and how many lines fit.
+
+        Shows the latest lines, but scrolls up if the caret is above them.
+        """
+        rect = self.get_text_area_rect(width)
+        left, top, right, bottom = rect
+        max_width = (right - left) - 2 * self.text_padding
+        layout = self.get_text_layout(
+            max_width=max_width, font=self.text_font,
+            scale=self.text_scale, thickness=self.text_thickness
+        )
+        max_lines = max(1, (bottom - top - 10) // self.text_line_height)
+        first = max(0, len(layout) - max_lines)
+        first = min(first, self.line_of_index(layout, self.get_cursor_index()))
+        return rect, layout, first, max_lines
+
+    @staticmethod
+    def line_of_index(layout, index):
+        """Layout line a text index belongs to: the last line starting at
+        or before it (so a caret at a wrap or newline stays on its line)."""
+        line_number = 0
+        for number, (_, start) in enumerate(layout):
+            if start <= index:
+                line_number = number
+        return line_number
+
+    def text_x(self, line, chars, left, right):
+        """Screen x after the first `chars` characters of a drawn line."""
+        (w, _), _ = cv2.getTextSize(
+            line[:chars], self.text_font, self.text_scale, self.text_thickness
+        )
+        if self.is_right_to_left(line):
+            # Approximate: RTL lines are right-aligned and grow leftwards
+            return int(right - self.text_padding - w)
+        return int(left + self.text_padding + w)
+
+    def cursor_index_at(self, point, width):
+        """Text index closest to a point in the text box (None if outside)."""
+        (left, top, right, bottom), layout, first, max_lines = \
+            self.get_text_view(width)
+        x, y = point
+        if not (left <= x <= right and top <= y <= bottom):
+            return None
+
+        visible = layout[first:first + max_lines]
+        row = int((y - top - 4) // self.text_line_height)
+        row = max(0, min(row, len(visible) - 1))
+        line, start = visible[row]
+        chars = min(
+            range(len(line) + 1),
+            key=lambda k: abs(self.text_x(line, k, left, right) - x),
+        )
+        return start + chars
 
     def _draw_text_line(self, frame, line, left, right, y, font, scale, thickness):
         padding = 10
@@ -912,33 +1300,46 @@ class VirtualKeyboard:
     def draw_text_area(self, frame):
 
         height, width, _ = frame.shape
+        (left, top, right, bottom), layout, first, max_lines = \
+            self.get_text_view(width)
 
-        text_area_right = self.get_quit_key(width)["x"] - self.gap
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 0, 0), 2)
 
-        top = 30
-        bottom = 100
-        cv2.rectangle(
-            frame,
-            (50, top),
-            (text_area_right, bottom),
-            (0, 0, 0),
-            2
-        )
-
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        scale = 0.8
-        thickness = 2
-        line_height = 28
-        max_width = (text_area_right - 50) - 20
-        lines = self.get_text_lines(max_width=max_width, font=font, scale=scale, thickness=thickness)
-
-        # Show the most recent lines that fit (simple scrolling behavior).
-        max_lines = max(1, (bottom - top - 10) // line_height)
-        visible = lines[-max_lines:]
+        font, scale, thickness = self.text_font, self.text_scale, self.text_thickness
+        visible = layout[first:first + max_lines]
         y = top + 25
-        for line in visible:
-            self._draw_text_line(frame, line, 50, text_area_right, y, font, scale, thickness)
-            y += line_height
+        for line, _ in visible:
+            self._draw_text_line(frame, line, left, right, y, font, scale, thickness)
+            y += self.text_line_height
+
+        if self.active_modal is not None:
+            return
+
+        # Where a press would put the caret (faint), while pointing at the box
+        if self.last_finger_position is not None:
+            target = self.cursor_index_at(self.last_finger_position, width)
+            if target is not None and target != self.get_cursor_index():
+                self.draw_caret(frame, target, layout, first, max_lines,
+                                (left, top, right), (150, 150, 150), pin=False)
+
+        # The caret (blinks), with a small pin below it
+        if int(time.monotonic() * 2) % 2 == 0:
+            self.draw_caret(frame, self.get_cursor_index(), layout, first,
+                            max_lines, (left, top, right), (255, 0, 0), pin=True)
+
+    def draw_caret(self, frame, index, layout, first, max_lines, box, color, pin):
+        left, top, right = box
+        line_number = self.line_of_index(layout, index)
+        row = line_number - first
+        if not 0 <= row < max_lines:
+            return
+        line, start = layout[line_number]
+        x = self.text_x(line, min(index - start, len(line)), left, right)
+        line_top = top + 6 + row * self.text_line_height
+        line_bottom = line_top + self.text_line_height - 4
+        cv2.line(frame, (x, line_top), (x, line_bottom), color, 2)
+        if pin:
+            cv2.circle(frame, (x, line_bottom + 3), 4, color, cv2.FILLED)
 
     @staticmethod
     def first_letter_index(text):
