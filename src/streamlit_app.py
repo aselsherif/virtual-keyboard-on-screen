@@ -77,10 +77,10 @@ def get_ice_servers():
 
 
 st.set_page_config(page_title="Virtual Keyboard", page_icon="⌨️", layout="wide")
-st.title("⌨️ Virtual Keyboard ✋")
+st.title("Virtual Keyboard")
 st.caption(
-    "Point at a key with your index finger, then pinch (PINCH mode) "
-    "or hold still (DWELL mode) to press it."
+    "Point at a key with your index finger, then pinch (PINCH), hold still (DWELL), "
+    "or move your finger toward the camera (DEPTH) to press it."
 )
 
 context = webrtc_streamer(
@@ -107,7 +107,7 @@ with st.sidebar:
     if processor is None:
         st.info("Press START to turn on the camera.")
     else:
-        if st.button("Toggle PINCH / DWELL (M)", use_container_width=True):
+        if st.button("Toggle PINCH / DWELL / DEPTH (M)", use_container_width=True):
             with processor.lock:
                 processor.keyboard.toggle_mode()
 

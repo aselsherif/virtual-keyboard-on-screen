@@ -14,26 +14,33 @@ Our guide for the rest of the project. Tick items as they're done
 
 🔴 Add a third activation mode next to PINCH and DWELL.
 
-- [ ] Bring the depth logic in from `feat/arabic-keyboard` (commit
+- [x] Bring the depth logic in from `feat/arabic-keyboard` (commit
       `289c090`, `HandTracker.is_pressing`). Add it as a **third mode**
       (PINCH → DWELL → DEPTH) instead of replacing PINCH, as that commit
-      does.
+      does. (Reused the depth-press concept; reimplemented as a small
+      state machine in `HandTracker.detect_depth_press()`.)
 - [ ] Make the detection reliable. The current version compares the
       fingertip's `z` between two frames, and `z` is relative to the
       wrist and noisy. Consider:
-  - smoothing `z` over a few frames
-  - using the 3D world landmarks
-  - the finger-bend "air tap" from
+  - [x] smoothing / stable baseline (`depth_baseline_alpha`) and stable-frame
+        confirmation (`depth_stable_frames`) with press/release hysteresis
+  - [ ] using the 3D world landmarks
+  - [ ] the finger-bend "air tap" from
     [docs/press-mode-plan.md](docs/press-mode-plan.md)
-- [ ] Press the key the finger was on **before** it moved, so the press
-      doesn't land on the key below.
-- [ ] Show the depth value on screen to help tune the threshold.
-- [ ] Use the same "release first" protection as PINCH after layout
-      changes.
+- [x] Press the key the finger was on **before** it moved, so the press
+      doesn't land on the key below. (Press fires on depth transition using the
+      currently hovered key; no repeat while held.)
+- [x] Show the depth value on screen to help tune the threshold.
+      (DEPTH mode shows z, baseline, delta, and state.)
+- [x] Use the same "release first" protection as PINCH after layout
+      changes. (`guard_next_press()` / `sync_depth_release()` block stale
+      presses until release.)
 
 > An experimental, not stable version (camera distance with
 > `cv2.solvePnP`) is on the `feat/depth-mode` branch. It was taken off
-> `main` because presses were weak and unreliable.
+> `main` because presses were weak and unreliable. The new implementation
+> uses relative landmark-z deltas with hysteresis; it still needs real webcam
+> tuning.
 
 ### ✋ Varying hand sizes
 

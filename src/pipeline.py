@@ -125,9 +125,9 @@ def _draw_status_messages(frame, status, keyboard):
         return 0
 
     # Place under the mode/language status boxes (y=110..145), left side.
-    # Keep away from text area (top) and keyboard (bottom).
+    # In DEPTH mode move warnings down so the depth debug box stays readable.
     x = 50
-    y = 180
+    y = 220 if keyboard.mode == getattr(keyboard, "DEPTH_MODE", "DEPTH") else 180
     bottom = 0
     for text, color in messages:
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
@@ -227,13 +227,24 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         pinch_ratio is not None
         and pinch_ratio < pinch_threshold
     )
+    depth_press_event = False
+    depth_state = tracker.get_depth_state()
+    if keyboard.mode == keyboard.DEPTH_MODE:
+        depth_press_event, depth_state = tracker.detect_depth_press(results)
+    else:
+        # Keep tracker state clean when leaving depth mode.
+        if depth_state.get("available") or depth_state.get("pressed"):
+            tracker.reset_depth_state(keep_baseline=False)
 
     distance_status = tracker.get_distance_status(results, frame.shape)
 
     keyboard.update(
         hovered_key,
-        is_pinching
+        is_pinching=is_pinching,
+        is_depth_press=depth_press_event,
     )
+    if keyboard.mode == keyboard.DEPTH_MODE:
+        keyboard.sync_depth_release(depth_state.get("pressed", False))
 
     # Text area first, so a modal can dim it
     keyboard.draw_text_area(frame)
@@ -268,6 +279,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
             2
         )
 
+    keyboard.draw_depth_debug(frame, depth_state if keyboard.mode == keyboard.DEPTH_MODE else None)
     status_bottom = _draw_status_messages(frame, tracker_status, keyboard)
 
     # Show the live pinch ratio for tuning. Placed on the status line, to
@@ -292,8 +304,10 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
             text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
         )
         x = 50
-        # Stack below the hand/lighting warnings so they never overlap.
-        y = max(175, status_bottom + text_h + 18)
+        # Stack below the hand/lighting warnings (and, in DEPTH mode, below
+        # the depth debug box) so they never overlap.
+        min_y = 220 if keyboard.mode == keyboard.DEPTH_MODE else 175
+        y = max(min_y, status_bottom + text_h + 18)
         # Keep the hint above the keyboard area. If the layout is tight, fall
         # back to the right side of the status line.
         keys = keyboard.get_keys(frame.shape)
