@@ -16,6 +16,7 @@ from streamlit_webrtc import VideoProcessorBase, WebRtcMode, webrtc_streamer
 
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
+from performance import PerformanceTracker
 from pipeline import process_frame
 
 # The keyboard is laid out in pixels for a 1280 px wide frame
@@ -35,6 +36,7 @@ class KeyboardProcessor(VideoProcessorBase):
             position_y=500,
             show_quit_key=False
         )
+        self.metrics = PerformanceTracker()
         # recv() runs on a worker thread, the buttons on Streamlit's thread
         self.lock = threading.Lock()
 
@@ -49,7 +51,9 @@ class KeyboardProcessor(VideoProcessorBase):
             image = cv2.resize(image, (FRAME_WIDTH, new_height))
 
         with self.lock:
-            image = process_frame(image, self.tracker, self.keyboard)
+            image = process_frame(
+                image, self.tracker, self.keyboard, self.metrics
+            )
 
         return av.VideoFrame.from_ndarray(image, format="bgr24")
 
