@@ -39,11 +39,11 @@ Our guide for the rest of the project. Tick items as they're done
 
 🔴 Named as a challenge in the requirements.
 
-- [ ] Make the pinch **relative to the hand's size**. Divide the
+- [x] Make the pinch **relative to the hand's size**. Divide the
       thumb–index distance by a hand measurement, such as wrist to middle
       knuckle (landmarks 0 → 9), instead of using a fixed
       `DEFAULT_PINCHING_DISTANCE` in pixels.
-- [ ] Apply the same idea to the depth threshold.
+- [ ] Apply the same idea to the depth threshold. (No depth-press code exists on `main`; `get_hand_size()` is reusable for when it lands.)
 - [ ] Test with small, medium and large hands (at least 3 people).
 
 ### 📏 Distance between the camera and the hand
@@ -51,11 +51,11 @@ Our guide for the rest of the project. Tick items as they're done
 🔴 The hand looks smaller when it's farther away, which changes every
 pixel-based threshold.
 
-- [ ] Estimate the distance from the palm's size on screen, for example
-      the width across the knuckles (landmarks 5 → 17).
+- [x] Estimate the distance from the palm's size on screen, for example
+      the width across the knuckles (landmarks 5 → 17). (Relative estimate only, not centimeters.)
 - [ ] Scale the pinch, depth and dwell-movement thresholds by that
-      estimate.
-- [ ] Show a hint when the hand is **too close** or **too far** ("Move
+      estimate. (Pinch is already scale-independent and depth mode does not exist here. Dwell has no movement threshold.)
+- [x] Show a hint when the hand is **too close** or **too far** ("Move
       back" or "Move closer").
 - [ ] Optional: scale the keyboard with distance, so keys stay easy to
       reach.
@@ -66,8 +66,10 @@ pixel-based threshold.
 
 ### ⚡ Real-time performance and latency
 
-- [ ] 🔴 Show **FPS** and **processing time per frame** on screen, and log
-      them. The evaluation plan needs these numbers.
+- [x] 🔴 Show **FPS** and **processing time per frame** on screen, and log
+      them. The evaluation plan needs these numbers. (Smoothed FPS and raw
+      per-frame processing ms are drawn on the video and summarized once per
+      second in `performance.log`.)
 - [ ] 🟠 **Smooth the cursor** (for example a One-Euro filter), so it
       doesn't jitter but still feels fast.
 - [ ] 🟢 Read the camera in a separate thread, or use MediaPipe's
