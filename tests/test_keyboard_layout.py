@@ -21,6 +21,7 @@ class TestKeyboardLayout(unittest.TestCase):
 
     def keys(self, numpad=False):
         kb = VirtualKeyboard()
+        kb.keyboard_visible = True
         kb.numpad_visible = numpad
         return kb, kb.get_keys(FRAME)
 
@@ -67,8 +68,54 @@ class TestKeyboardLayout(unittest.TestCase):
             key=lambda k: k["y"],
         )
         self.assertEqual(
-            [k["label"] for k in column], [kb.COPY, kb.CLEAR, kb.SETTINGS]
+            [k["label"] for k in column],
+            [kb.KEYBOARD, kb.COPY, kb.CLEAR, kb.SETTINGS]
         )
+
+    # --- keyboard visibility ---
+
+    def test_keyboard_hidden_by_default(self):
+        kb = VirtualKeyboard()
+        labels = {k["label"] for k in kb.get_keys(FRAME)}
+        self.assertFalse(kb.keyboard_visible)
+        self.assertNotIn("Q", labels)
+        self.assertNotIn(kb.SPACE, labels)
+        self.assertNotIn(kb.LANG, labels)
+        # Still reachable: the icon column and the text box
+        self.assertTrue(
+            {kb.KEYBOARD, kb.COPY, kb.CLEAR, kb.SETTINGS, kb.TEXT_BOX} <= labels
+        )
+
+    def test_keyboard_button_toggles_visibility(self):
+        kb = VirtualKeyboard()
+        kb.handle_key_action(kb.KEYBOARD)
+        self.assertTrue(kb.keyboard_visible)
+        self.assertIn("Q", {k["label"] for k in kb.get_keys(FRAME)})
+        kb.handle_key_action(kb.KEYBOARD)
+        self.assertFalse(kb.keyboard_visible)
+
+    def test_pressing_text_box_shows_keyboard(self):
+        kb = VirtualKeyboard()
+        box = next(k for k in kb.get_keys(FRAME) if k["label"] == kb.TEXT_BOX)
+        point = (box["x"] + box["width"] // 2, box["y"] + box["height"] // 2)
+        self.assertEqual(kb.get_hovered_key(point, FRAME)["label"], kb.TEXT_BOX)
+        kb.press(box)
+        self.assertTrue(kb.keyboard_visible)
+        self.assertEqual(kb.typed_text, "")
+
+    def test_text_box_is_not_a_key_while_keyboard_shows(self):
+        kb, keys = self.keys()
+        self.assertNotIn(kb.TEXT_BOX, [k["label"] for k in keys])
+
+    def test_showing_keyboard_guards_next_press(self):
+        kb = VirtualKeyboard()
+        kb.handle_key_action(kb.KEYBOARD)
+        self.assertTrue(kb.wait_for_release)
+
+    def test_hidden_keyboard_keeps_numpad_closed_on_screen(self):
+        kb = VirtualKeyboard()
+        kb.numpad_visible = True
+        self.assertNotIn("7", {k["label"] for k in kb.get_keys(FRAME)})
 
     def test_space_row_still_matches_letter_width(self):
         kb, keys = self.keys()

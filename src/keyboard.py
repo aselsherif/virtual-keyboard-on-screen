@@ -21,6 +21,8 @@ class VirtualKeyboard:
     LANG = "LANG"
     COPY = "COPY"
     SETTINGS = "SETTINGS"
+    KEYBOARD = "KEYBOARD"  # Show/hide the keyboard
+    TEXT_BOX = "TEXT_BOX"  # The text area, pressable while hidden
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
@@ -57,7 +59,9 @@ class VirtualKeyboard:
         self.key_width = 60
         self.key_height = 60
         self.gap = 10
-        # Icon buttons (COPY, CLEAR, SETTINGS) on the right edge
+        # Hidden until the KEYBOARD button or the text box is pressed
+        self.keyboard_visible = False
+        # Icon buttons (KEYBOARD, COPY, CLEAR, SETTINGS) on the right edge
         self.side_key_size = 50
         # Translucent gray panel behind the keys (BGR, 0..1 opacity)
         self.panel_color = (128, 128, 128)
@@ -178,6 +182,22 @@ class VirtualKeyboard:
         start_x, start_y = self.get_origin(frame_shape)
 
         keys = []
+        if self.keyboard_visible:
+            keys.extend(self.get_layout_keys(start_x, start_y))
+        else:
+            # Hidden keyboard: pressing the text box brings it back
+            keys.append(self.get_text_box_key(width))
+
+        keys.extend(self.get_side_keys(width, start_y))
+        if self.show_quit_key:
+            keys.append(self.get_quit_key(width))
+        return keys
+
+
+    def get_layout_keys(self, start_x, start_y):
+        """Letter rows, SPACE row, numpad and the EN/AR / NUMPAD bar."""
+
+        keys = []
 
         for row_index, row in enumerate(self.rows):
 
@@ -232,26 +252,37 @@ class VirtualKeyboard:
             keys.extend(self.get_numpad_keys(start_x, start_y))
 
         keys.extend(self.get_action_bar_keys(start_x, start_y))
-        keys.extend(self.get_side_keys(width, start_y))
-        if self.show_quit_key:
-            keys.append(self.get_quit_key(width))
         return keys
 
+    def get_text_area_rect(self, width):
+        """(x1, y1, x2, y2) of the text box at the top."""
+        return 50, 30, self.get_quit_key(width)["x"] - self.gap, 100
+
+    def get_text_box_key(self, width):
+        x1, y1, x2, y2 = self.get_text_area_rect(width)
+        return {
+            "label": self.TEXT_BOX,
+            "x": x1,
+            "y": y1,
+            "width": x2 - x1,
+            "height": y2 - y1
+        }
 
     def get_side_x(self, width):
         """Left x of the right-edge icon column (right-aligned with X (Q))."""
         return width - 50 - self.side_key_size
 
     def get_side_keys(self, width, start_y):
-        """COPY, CLEAR and SETTINGS icon buttons, stacked on the right edge
-        from the action bar's row down."""
+        """KEYBOARD, COPY, CLEAR and SETTINGS icon buttons, stacked on the
+        right edge from the action bar's row down. Always shown, so the
+        keyboard can be brought back."""
 
         size = self.side_key_size
         x = self.get_side_x(width)
         y = start_y - self.key_height - self.gap
 
         keys = []
-        for label in (self.COPY, self.CLEAR, self.SETTINGS):
+        for label in (self.KEYBOARD, self.COPY, self.CLEAR, self.SETTINGS):
             keys.append({
                 "label": label,
                 "x": x,
@@ -317,6 +348,14 @@ class VirtualKeyboard:
 
         if self.active_modal is self.settings_modal:
             self.handle_key_action(SettingsModal.DONE)
+
+    def set_keyboard_visible(self, visible):
+        if visible == self.keyboard_visible:
+            return
+        self.keyboard_visible = visible
+        # Keys appear/disappear under the finger: don't let the same
+        # pinch/dwell press one of them
+        self.guard_next_press()
 
     def request_quit(self):
         self.quit_requested = True
@@ -406,6 +445,8 @@ class VirtualKeyboard:
             self.COPY,
             self.CLEAR,
             self.SETTINGS,
+            self.KEYBOARD,
+            self.TEXT_BOX,
             # Holding a pinch on -/+ in settings repeats; toggles must not.
             *(SettingsModal.mode_label(mode) for mode in SettingsModal.MODES),
             SettingsModal.METRICS,
@@ -663,6 +704,12 @@ class VirtualKeyboard:
             case self.SETTINGS:
                 self.open_modal(self.settings_modal)
 
+            case self.KEYBOARD:
+                self.set_keyboard_visible(not self.keyboard_visible)
+
+            case self.TEXT_BOX:
+                self.set_keyboard_visible(True)
+
             case self.NUMPAD:
                 self.numpad_visible = not self.numpad_visible
                 # The keyboard shifts to make room, so don't let the same
@@ -766,6 +813,12 @@ class VirtualKeyboard:
             width = key["width"]
             height = key["height"]
 
+            # The text box draws itself; only show that it's pressable
+            if key["label"] == self.TEXT_BOX:
+                if hovered_key == key:
+                    self.draw_text_box_hover(frame, key)
+                continue
+
             # Active (pressed) effect: filled key, slightly pushed in
             if self.is_key_active(key):
                 inset = 4
@@ -787,6 +840,7 @@ class VirtualKeyboard:
                 (key["label"] == self.CAPS and self.caps_lock)
                 or (key["label"] == self.SHIFT and self.shift_active)
                 or (key["label"] == self.NUMPAD and self.numpad_visible)
+                or (key["label"] == self.KEYBOARD and self.keyboard_visible)
             ):
                 color = (0, 255, 0)
 
@@ -830,6 +884,22 @@ class VirtualKeyboard:
 
         return frame
 
+    def draw_text_box_hover(self, frame, key):
+        """Yellow outline (and dwell bar) on the hovered text box."""
+
+        x1, y1 = key["x"], key["y"]
+        x2, y2 = x1 + key["width"], y1 + key["height"]
+        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 3)
+        progress = self.get_dwell_progress()
+        if progress > 0:
+            cv2.rectangle(
+                frame,
+                (x1, y2 - 8),
+                (x1 + int(key["width"] * progress), y2),
+                (0, 255, 255),
+                cv2.FILLED
+            )
+
     def draw_keyboard_background(self, frame):
         """Translucent gray panel behind the keyboard (and the numpad)."""
 
@@ -838,13 +908,13 @@ class VirtualKeyboard:
 
         numpad = (
             self.get_numpad_keys(start_x, start_y)
-            if self.numpad_visible else []
+            if self.numpad_visible and self.keyboard_visible else []
         )
         side = self.get_side_keys(width, start_y)
         own_panel = {(key["x"], key["y"]) for key in numpad + side}
         main = [
             key for key in self.get_keys(frame.shape)
-            if key["label"] != self.QUIT
+            if key["label"] not in (self.QUIT, self.TEXT_BOX)
             and (key["x"], key["y"]) not in own_panel
         ]
 
@@ -889,6 +959,8 @@ class VirtualKeyboard:
 
         if key["label"] == self.SETTINGS:
             self.draw_gear(frame, key, color)
+        elif key["label"] == self.KEYBOARD:
+            self.draw_keyboard_icon(frame, key, color)
         elif key["label"] == self.COPY:
             self.draw_copy_icon(frame, key, color)
         elif key["label"] == self.CLEAR:
@@ -899,6 +971,20 @@ class VirtualKeyboard:
     @staticmethod
     def key_center(key):
         return key["x"] + key["width"] // 2, key["y"] + key["height"] // 2
+
+    def draw_keyboard_icon(self, frame, key, color):
+        """A small keyboard: outline, two rows of keys, a space bar."""
+
+        cx, cy = self.key_center(key)
+        w, h = 30, 20  # At 50 px
+        x1, y1 = cx - w // 2, cy - h // 2
+        cv2.rectangle(frame, (x1, y1), (x1 + w, y1 + h), color, 2)
+        for row in range(2):
+            y = y1 + 6 + row * 5
+            for col in range(4):
+                x = x1 + 6 + col * 6
+                cv2.rectangle(frame, (x, y), (x + 1, y + 1), color, cv2.FILLED)
+        cv2.line(frame, (cx - 6, y1 + h - 5), (cx + 6, y1 + h - 5), color, 2)
 
     def draw_copy_icon(self, frame, key, color):
         """Two overlapping pages: copies the typed text."""
@@ -1093,10 +1179,7 @@ class VirtualKeyboard:
 
         height, width, _ = frame.shape
 
-        text_area_right = self.get_quit_key(width)["x"] - self.gap
-
-        top = 30
-        bottom = 100
+        _, top, text_area_right, bottom = self.get_text_area_rect(width)
         cv2.rectangle(
             frame,
             (50, top),
