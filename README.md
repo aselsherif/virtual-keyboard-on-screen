@@ -218,7 +218,8 @@ virtual-keyboard/
 │   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch
 │   └── keyboard.py            # Keyboard layout, modes, key presses, drawing
 ├── docs/
-│   └── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
+│   ├── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
+│   └── distance-estimation.md # Relative palm-size distance hints and tuning
 ├── setup.sh                   # Install dependencies with uv
 ├── run.sh                     # Start the desktop app with uv
 ├── run_web.sh                 # Start the web app with uv
@@ -236,7 +237,9 @@ Settings are currently set in code:
 |---|---|---|---|
 | Camera resolution | `main.py` | 1280×720 | Requested webcam resolution |
 | Keyboard position | `main.py`, `VirtualKeyboard(position_x=…, position_y=…)` | 100, 500 | Left offset and distance from the bottom of the frame |
-| Pinch threshold | `hand_tracker.py`, `is_pinching(threshold=…)` | 20 px | Max thumb–index distance that counts as a pinch |
+| Pinch threshold | `hand_tracker.py`, `HandTracker.DEFAULT_PINCH_RATIO` / `is_pinching(threshold=…)` | 0.17 ratio | Max thumb–index distance / hand size (wrist to middle-finger knuckle) that counts as a pinch |
+| Reference palm width | `hand_tracker.py`, `HandTracker(reference_palm_width_px=…)` | 120 px | Normal apparent palm width (landmarks 5→17) used for the *relative* distance estimate |
+| Distance hint range | `hand_tracker.py`, `min_palm_width_ratio`, `max_palm_width_ratio` | 0.65 / 1.45 | Smoothed palm-width ratio range before "Move closer" / "Move back" hints |
 | Repeat delay / interval | `keyboard.py`, `initial_delay`, `repeat_interval` | 1.0 s / 0.2 s | Key repeat while pinching |
 | Dwell time | `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
@@ -258,8 +261,10 @@ Settings are currently set in code:
 
 ## ⚠️ Known limitations
 
-- The pinch threshold is a fixed pixel distance, so it depends on hand size
-  and distance from the camera.
+- The pinch threshold is now relative to hand size, but the default ratio still
+  needs tuning/calibration across real users and cameras.
+- The distance hint is a relative palm-size estimate, not centimeters; palm size
+  varies between users. See [docs/distance-estimation.md](docs/distance-estimation.md).
 - There is no calibration step yet.
 - The keyboard has letters only (no numbers, punctuation or Enter).
 - Typed text appears in the app window only; it is not sent to other apps.
