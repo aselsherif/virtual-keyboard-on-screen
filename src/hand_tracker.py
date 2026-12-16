@@ -16,6 +16,19 @@ class HandTracker:
     # gives 30 / 175 ~= 0.17, so 0.17 preserves the same feel for an average hand.
     DEFAULT_PINCH_RATIO = 0.17
 
+    # Relative distance estimate (not centimeters). Uses apparent palm width
+    # (landmarks 5=index knuckle, 17=pinky knuckle) in pixels.
+    # Reference is a typical palm width at a comfortable arm's-length distance
+    # on a 1280-wide frame; calibrate per user/camera for better hints.
+    REFERENCE_PALM_WIDTH_PX = 120.0
+    # Recommended working range as ratios around the reference palm width.
+    # Too far: palm looks smaller than min ratio; too close: larger than max.
+    MIN_PALM_WIDTH_RATIO = 0.65
+    MAX_PALM_WIDTH_RATIO = 1.45
+    # Smoothing/hysteresis to avoid jittery distance warnings.
+    DISTANCE_SMOOTHING_ALPHA = 0.25
+    DISTANCE_HYSTERESIS_RATIO = 0.08
+
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
         (0, 1), (1, 2), (2, 3), (3, 4),
@@ -33,7 +46,12 @@ class HandTracker:
         detection_confidence=0.7,
         presence_confidence=0.7,
         tracking_confidence=0.7,
-        mark_pinch=False
+        mark_pinch=False,
+        reference_palm_width_px=REFERENCE_PALM_WIDTH_PX,
+        min_palm_width_ratio=MIN_PALM_WIDTH_RATIO,
+        max_palm_width_ratio=MAX_PALM_WIDTH_RATIO,
+        distance_smoothing_alpha=DISTANCE_SMOOTHING_ALPHA,
+        distance_hysteresis_ratio=DISTANCE_HYSTERESIS_RATIO
     ):
         # Import MediaPipe lazily so pure-math helpers (hand size / pinch
         # ratio) can be tested without the webcam/runtime dependencies.
@@ -43,6 +61,18 @@ class HandTracker:
         self.base_options = mp.tasks.BaseOptions
         self.vision = mp.tasks.vision
         self.MARK_PINCH = mark_pinch
+
+        # Distance-estimate configuration (relative, not centimeters).
+        self.reference_palm_width_px = float(reference_palm_width_px)
+        self.min_palm_width_ratio = float(min_palm_width_ratio)
+        self.max_palm_width_ratio = float(max_palm_width_ratio)
+        self.distance_smoothing_alpha = float(distance_smoothing_alpha)
+        self.distance_hysteresis_ratio = float(distance_hysteresis_ratio)
+
+        # Smoothed state for distance hinting.
+        self._smoothed_palm_width = None
+        self._distance_state = "ok"  # one of: ok, too_far, too_close
+
         # Configure the hand landmarker
         options = self.vision.HandLandmarkerOptions(
             base_options=self.base_options(
@@ -161,6 +191,17 @@ class HandTracker:
 
         return x, y
 
+    def _landmark_distance_px(self, hand_landmarks, index_a, index_b, frame_shape):
+        """Pixel distance between two landmarks, using frame width/height."""
+        height, width = frame_shape[:2]
+        a = hand_landmarks[index_a]
+        b = hand_landmarks[index_b]
+        ax = a.x * width
+        ay = a.y * height
+        bx = b.x * width
+        by = b.y * height
+        return math.hypot(bx - ax, by - ay)
+
     def get_hand_size(self, results, frame_shape):
         """Distance in pixels from wrist (0) to middle-finger knuckle (9).
 
@@ -172,21 +213,109 @@ class HandTracker:
             return None
 
         hand_landmarks = results.hand_landmarks[0]
-        wrist = hand_landmarks[0]
-        middle_knuckle = hand_landmarks[9]
-
-        height, width = frame_shape[:2]
-
-        wrist_x = wrist.x * width
-        wrist_y = wrist.y * height
-        middle_x = middle_knuckle.x * width
-        middle_y = middle_knuckle.y * height
-
-        size = math.hypot(middle_x - wrist_x, middle_y - wrist_y)
+        size = self._landmark_distance_px(hand_landmarks, 0, 9, frame_shape)
         if size < 1:
             return None
 
         return size
+
+    def get_palm_width(self, results, frame_shape):
+        """Apparent palm width in pixels (landmarks 5 and 17).
+
+        Landmarks 5 (index knuckle) and 17 (pinky knuckle) span the palm.
+        Width/height are applied separately so non-square/aspect-ratio frames
+        are handled correctly. Returns None when no valid hand is detected.
+        """
+        if not results.hand_landmarks:
+            return None
+
+        hand_landmarks = results.hand_landmarks[0]
+        if len(hand_landmarks) <= 17:
+            return None
+
+        try:
+            width_px = self._landmark_distance_px(hand_landmarks, 5, 17, frame_shape)
+        except (AttributeError, TypeError, IndexError):
+            return None
+
+        if not math.isfinite(width_px) or width_px < 1:
+            return None
+
+        return width_px
+
+    def get_distance_status(self, results, frame_shape):
+        """Estimate relative hand distance and return a user-facing status.
+
+        This is a RELATIVE estimate based on apparent palm width (landmarks
+        5-17) compared to REFERENCE_PALM_WIDTH_PX. It is NOT an accurate
+        measurement in centimeters; palm size also varies between users.
+        The estimate is smoothed over time and warnings use hysteresis to
+        avoid flicker.
+        """
+        palm_width = self.get_palm_width(results, frame_shape)
+
+        if palm_width is None:
+            # No hand detected: do not show misleading warnings.
+            return {
+                "palm_width": None,
+                "smoothed_palm_width": self._smoothed_palm_width,
+                "distance_ratio": None,
+                "warning": None,
+            }
+
+        # Smooth palm width to reduce jitter/sudden small tracking changes.
+        if self._smoothed_palm_width is None:
+            self._smoothed_palm_width = palm_width
+        else:
+            alpha = self.distance_smoothing_alpha
+            # Guard against bad config values.
+            alpha = min(1.0, max(0.0, alpha))
+            # If the measurement jumps unrealistically far, follow it faster
+            # so the estimate recovers after tracking glitches/hand re-entry.
+            prev = self._smoothed_palm_width
+            if prev > 0:
+                change_ratio = palm_width / prev
+                if change_ratio > 2.5 or change_ratio < 0.4:
+                    alpha = max(alpha, 0.6)
+            self._smoothed_palm_width = (
+                alpha * palm_width + (1 - alpha) * prev
+            )
+
+        smoothed = self._smoothed_palm_width
+        reference = self.reference_palm_width_px if self.reference_palm_width_px > 0 else 1.0
+        distance_ratio = smoothed / reference
+
+        min_ratio = self.min_palm_width_ratio
+        max_ratio = self.max_palm_width_ratio
+        hyst = max(0.0, self.distance_hysteresis_ratio)
+
+        # Hysteresis: only clear a warning after moving back past the margin.
+        if self._distance_state == "too_far":
+            if distance_ratio >= min_ratio + hyst:
+                self._distance_state = "ok"
+        elif self._distance_state == "too_close":
+            if distance_ratio <= max_ratio - hyst:
+                self._distance_state = "ok"
+        else:
+            if distance_ratio < min_ratio:
+                self._distance_state = "too_far"
+            elif distance_ratio > max_ratio:
+                self._distance_state = "too_close"
+            else:
+                self._distance_state = "ok"
+
+        warning = None
+        if self._distance_state == "too_far":
+            warning = "Move closer"
+        elif self._distance_state == "too_close":
+            warning = "Move back"
+
+        return {
+            "palm_width": palm_width,
+            "smoothed_palm_width": smoothed,
+            "distance_ratio": distance_ratio,
+            "warning": warning,
+        }
 
     def get_pinch_ratio(self, results, frame_shape):
         """Thumb-index distance divided by hand size, or None if unavailable."""
