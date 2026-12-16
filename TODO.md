@@ -66,8 +66,10 @@ pixel-based threshold.
 
 ### ⚡ Real-time performance and latency
 
-- [ ] 🔴 Show **FPS** and **processing time per frame** on screen, and log
-      them. The evaluation plan needs these numbers.
+- [x] 🔴 Show **FPS** and **processing time per frame** on screen, and log
+      them. The evaluation plan needs these numbers. (Smoothed FPS and raw
+      per-frame processing ms are drawn on the video and summarized once per
+      second in `performance.log`.)
 - [ ] 🟠 **Smooth the cursor** (for example a One-Euro filter), so it
       doesn't jitter but still feels fast.
 - [ ] 🟢 Read the camera in a separate thread, or use MediaPipe's
