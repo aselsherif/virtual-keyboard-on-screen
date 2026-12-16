@@ -3,6 +3,8 @@ import types
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 try:
     import cv2  # noqa: F401
 except Exception:
@@ -33,14 +35,6 @@ except Exception:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pipeline import FrameStatusTracker, frame_brightness
-
-
-class FakeFrame:
-    def __init__(self, value):
-        self.value = value
-
-    def mean(self):
-        return self.value
 
 
 class TestHandWarnings(unittest.TestCase):
@@ -89,8 +83,9 @@ class TestHandWarnings(unittest.TestCase):
         self.assertFalse(status["low_lighting"])
 
     def test_frame_brightness_uses_grayscale_mean(self):
-        dark = FakeFrame(10)
-        bright = FakeFrame(200)
+        # Uniform gray BGR frames: their grayscale mean equals the pixel value.
+        dark = np.full((48, 64, 3), 10, dtype=np.uint8)
+        bright = np.full((48, 64, 3), 200, dtype=np.uint8)
         self.assertEqual(frame_brightness(dark), 10.0)
         self.assertEqual(frame_brightness(bright), 200.0)
 
