@@ -22,7 +22,7 @@ class VirtualKeyboard:
     COPY = "COPY"
     SETTINGS = "SETTINGS"
     KEYBOARD = "KEYBOARD"  # Show/hide the keyboard
-    TEXT_BOX = "TEXT_BOX"  # The text area, pressable while hidden
+    TEXT_BOX = "TEXT_BOX"  # The text area: pressing it places the caret
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
@@ -68,6 +68,19 @@ class VirtualKeyboard:
         self.panel_opacity = 0.4
         self.panel_padding = 15
         self.typed_text = ""
+        # Caret (where typing goes) as an index into typed_text;
+        # None means "at the end", so it follows newly typed text
+        self.cursor = None
+        # Last finger position and frame size seen by get_hovered_key,
+        # used to place the caret where the text box was pressed
+        self.last_finger_position = None
+        self.last_frame_shape = None
+        # Text box look (shared by drawing and caret placement)
+        self.text_font = cv2.FONT_HERSHEY_SIMPLEX
+        self.text_scale = 0.8
+        self.text_thickness = 2
+        self.text_padding = 10
+        self.text_line_height = 28
         self.caps_lock = False  # Lowercase by default
         # One-shot SHIFT: capitalizes next applicable English letter only.
         self.shift_active = False
@@ -183,12 +196,11 @@ class VirtualKeyboard:
 
         start_x, start_y = self.get_origin(frame_shape)
 
-        keys = []
+        # The text box is pressable: it places the caret (and shows a
+        # hidden keyboard)
+        keys = [self.get_text_box_key(width)]
         if self.keyboard_visible:
             keys.extend(self.get_layout_keys(start_x, start_y))
-        else:
-            # Hidden keyboard: pressing the text box brings it back
-            keys.append(self.get_text_box_key(width))
 
         keys.extend(self.get_side_keys(width, start_y))
         if self.show_quit_key:
@@ -684,16 +696,17 @@ class VirtualKeyboard:
                 self.caps_lock = not self.caps_lock
 
             case self.SPACE:
-                self.typed_text += " "
+                self.insert_text(" ")
 
             case self.ENTER:
-                self.typed_text += "\n"
+                self.insert_text("\n")
 
             case self.BKSP:
-                self.typed_text = self.typed_text[:-1]
+                self.delete_before_cursor()
 
             case self.CLEAR:
                 self.typed_text = ""
+                self.cursor = None
 
             case self.COPY:
                 self.copy_typed_text()
@@ -711,6 +724,7 @@ class VirtualKeyboard:
                 self.set_keyboard_visible(not self.keyboard_visible)
 
             case self.TEXT_BOX:
+                self.place_cursor_at_finger()
                 self.set_keyboard_visible(True)
 
             case self.NUMPAD:
@@ -739,11 +753,45 @@ class VirtualKeyboard:
                         character = key_label
                     else:
                         character = key_label
-                self.typed_text += character
+                self.insert_text(character)
 
+
+    # --- Caret ---
+
+    def get_cursor_index(self):
+        """The caret as an index into typed_text (0..len)."""
+        if self.cursor is None:
+            return len(self.typed_text)
+        return max(0, min(self.cursor, len(self.typed_text)))
+
+    def insert_text(self, text):
+        index = self.get_cursor_index()
+        self.typed_text = self.typed_text[:index] + text + self.typed_text[index:]
+        if self.cursor is not None:
+            self.cursor = index + len(text)
+
+    def delete_before_cursor(self):
+        index = self.get_cursor_index()
+        if index == 0:
+            return
+        self.typed_text = self.typed_text[:index - 1] + self.typed_text[index:]
+        if self.cursor is not None:
+            self.cursor = index - 1
+
+    def place_cursor_at_finger(self):
+        """Move the caret to where the finger pressed the text box."""
+        if self.last_finger_position is None or self.last_frame_shape is None:
+            return
+        index = self.cursor_index_at(
+            self.last_finger_position, self.last_frame_shape[1]
+        )
+        if index is not None:
+            # At the very end: follow new text again
+            self.cursor = None if index >= len(self.typed_text) else index
 
     def clear_all(self):
         self.typed_text = ""
+        self.cursor = None
         self.current_key = None
         self.next_repeat_time = None
         self.shift_active = False
@@ -779,6 +827,9 @@ class VirtualKeyboard:
         return (x1, y1, x2, y2)
 
     def get_hovered_key(self, finger_position, frame_shape):
+
+        self.last_finger_position = finger_position
+        self.last_frame_shape = frame_shape
 
         if finger_position is None:
             return None
@@ -1103,26 +1154,28 @@ class VirtualKeyboard:
         if key is None:
             return
 
-        self.typed_text += key["label"]
+        self.insert_text(key["label"])
     
-    def get_text_lines(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
+    def get_text_layout(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
                         scale=0.8, thickness=2):
-        """Split typed_text into display lines for the text area.
+        """Split typed_text into display lines, each with the index in
+        typed_text where it starts: [(line, start), ...].
 
         Newlines from ENTER are preserved. When max_width is provided, long
-        lines are wrapped on whitespace when possible.
+        lines are wrapped on whitespace when possible (the space at a wrap
+        is not shown).
         """
         text = self.typed_text or ""
-        raw_lines = text.split("\n")
-        if max_width is None:
-            return raw_lines
-
-        lines = []
-        for raw in raw_lines:
-            if raw == "":
-                lines.append("")
+        layout = []
+        raw_start = 0
+        for raw in text.split("\n"):
+            if max_width is None or raw == "":
+                layout.append((raw, raw_start))
+                raw_start += len(raw) + 1
                 continue
+
             current = ""
+            current_start = raw_start
             for ch in raw:
                 candidate = current + ch
                 (candidate_w, _), _ = cv2.getTextSize(candidate, font, scale, thickness)
@@ -1130,31 +1183,97 @@ class VirtualKeyboard:
                     # Prefer wrapping at the last space.
                     if " " in current:
                         break_at = current.rfind(" ")
-                        lines.append(current[:break_at])
+                        layout.append((current[:break_at], current_start))
                         current = current[break_at + 1:] + ch
+                        current_start += break_at + 1
                     else:
-                        lines.append(current)
+                        layout.append((current, current_start))
+                        current_start += len(current)
                         current = ch
                 else:
                     current = candidate
-            if current != "":
-                # If we broke on spaces there may be remainder in current only.
-                # Also wrap current itself if still too wide (single long token).
-                while current:
-                    (cw, _), _ = cv2.getTextSize(current, font, scale, thickness)
-                    if cw <= max_width or len(current) <= 1:
-                        lines.append(current)
+            # Also wrap the remainder itself if still too wide (single long token).
+            while current:
+                (cw, _), _ = cv2.getTextSize(current, font, scale, thickness)
+                if cw <= max_width or len(current) <= 1:
+                    layout.append((current, current_start))
+                    break
+                # Hard split a too-wide token.
+                split_at = len(current) - 1
+                while split_at > 1:
+                    (pw, _), _ = cv2.getTextSize(current[:split_at], font, scale, thickness)
+                    if pw <= max_width:
                         break
-                    # Hard split a too-wide token.
-                    split_at = len(current) - 1
-                    while split_at > 1:
-                        (pw, _), _ = cv2.getTextSize(current[:split_at], font, scale, thickness)
-                        if pw <= max_width:
-                            break
-                        split_at -= 1
-                    lines.append(current[:split_at])
-                    current = current[split_at:]
-        return lines or [""]
+                    split_at -= 1
+                layout.append((current[:split_at], current_start))
+                current = current[split_at:]
+                current_start += split_at
+            raw_start += len(raw) + 1
+        return layout or [("", 0)]
+
+    def get_text_lines(self, max_width=None, font=cv2.FONT_HERSHEY_SIMPLEX,
+                        scale=0.8, thickness=2):
+        """Display lines for the text area (see get_text_layout)."""
+        return [
+            line for line, _ in
+            self.get_text_layout(max_width, font, scale, thickness)
+        ]
+
+    def get_text_view(self, width):
+        """What the text box shows: its rect, the wrapped layout, the index
+        of the first visible line and how many lines fit.
+
+        Shows the latest lines, but scrolls up if the caret is above them.
+        """
+        rect = self.get_text_area_rect(width)
+        left, top, right, bottom = rect
+        max_width = (right - left) - 2 * self.text_padding
+        layout = self.get_text_layout(
+            max_width=max_width, font=self.text_font,
+            scale=self.text_scale, thickness=self.text_thickness
+        )
+        max_lines = max(1, (bottom - top - 10) // self.text_line_height)
+        first = max(0, len(layout) - max_lines)
+        first = min(first, self.line_of_index(layout, self.get_cursor_index()))
+        return rect, layout, first, max_lines
+
+    @staticmethod
+    def line_of_index(layout, index):
+        """Layout line a text index belongs to: the last line starting at
+        or before it (so a caret at a wrap or newline stays on its line)."""
+        line_number = 0
+        for number, (_, start) in enumerate(layout):
+            if start <= index:
+                line_number = number
+        return line_number
+
+    def text_x(self, line, chars, left, right):
+        """Screen x after the first `chars` characters of a drawn line."""
+        (w, _), _ = cv2.getTextSize(
+            line[:chars], self.text_font, self.text_scale, self.text_thickness
+        )
+        if self.is_right_to_left(line):
+            # Approximate: RTL lines are right-aligned and grow leftwards
+            return int(right - self.text_padding - w)
+        return int(left + self.text_padding + w)
+
+    def cursor_index_at(self, point, width):
+        """Text index closest to a point in the text box (None if outside)."""
+        (left, top, right, bottom), layout, first, max_lines = \
+            self.get_text_view(width)
+        x, y = point
+        if not (left <= x <= right and top <= y <= bottom):
+            return None
+
+        visible = layout[first:first + max_lines]
+        row = int((y - top - 4) // self.text_line_height)
+        row = max(0, min(row, len(visible) - 1))
+        line, start = visible[row]
+        chars = min(
+            range(len(line) + 1),
+            key=lambda k: abs(self.text_x(line, k, left, right) - x),
+        )
+        return start + chars
 
     def _draw_text_line(self, frame, line, left, right, y, font, scale, thickness):
         padding = 10
@@ -1181,30 +1300,46 @@ class VirtualKeyboard:
     def draw_text_area(self, frame):
 
         height, width, _ = frame.shape
+        (left, top, right, bottom), layout, first, max_lines = \
+            self.get_text_view(width)
 
-        _, top, text_area_right, bottom = self.get_text_area_rect(width)
-        cv2.rectangle(
-            frame,
-            (50, top),
-            (text_area_right, bottom),
-            (0, 0, 0),
-            2
-        )
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 0, 0), 2)
 
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        scale = 0.8
-        thickness = 2
-        line_height = 28
-        max_width = (text_area_right - 50) - 20
-        lines = self.get_text_lines(max_width=max_width, font=font, scale=scale, thickness=thickness)
-
-        # Show the most recent lines that fit (simple scrolling behavior).
-        max_lines = max(1, (bottom - top - 10) // line_height)
-        visible = lines[-max_lines:]
+        font, scale, thickness = self.text_font, self.text_scale, self.text_thickness
+        visible = layout[first:first + max_lines]
         y = top + 25
-        for line in visible:
-            self._draw_text_line(frame, line, 50, text_area_right, y, font, scale, thickness)
-            y += line_height
+        for line, _ in visible:
+            self._draw_text_line(frame, line, left, right, y, font, scale, thickness)
+            y += self.text_line_height
+
+        if self.active_modal is not None:
+            return
+
+        # Where a press would put the caret (faint), while pointing at the box
+        if self.last_finger_position is not None:
+            target = self.cursor_index_at(self.last_finger_position, width)
+            if target is not None and target != self.get_cursor_index():
+                self.draw_caret(frame, target, layout, first, max_lines,
+                                (left, top, right), (150, 150, 150), pin=False)
+
+        # The caret (blinks), with a small pin below it
+        if int(time.monotonic() * 2) % 2 == 0:
+            self.draw_caret(frame, self.get_cursor_index(), layout, first,
+                            max_lines, (left, top, right), (255, 0, 0), pin=True)
+
+    def draw_caret(self, frame, index, layout, first, max_lines, box, color, pin):
+        left, top, right = box
+        line_number = self.line_of_index(layout, index)
+        row = line_number - first
+        if not 0 <= row < max_lines:
+            return
+        line, start = layout[line_number]
+        x = self.text_x(line, min(index - start, len(line)), left, right)
+        line_top = top + 6 + row * self.text_line_height
+        line_bottom = line_top + self.text_line_height - 4
+        cv2.line(frame, (x, line_top), (x, line_bottom), color, 2)
+        if pin:
+            cv2.circle(frame, (x, line_bottom + 3), 4, color, cv2.FILLED)
 
     @staticmethod
     def first_letter_index(text):
