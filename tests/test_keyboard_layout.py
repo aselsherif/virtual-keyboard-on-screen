@@ -59,6 +59,26 @@ class TestKeyboardLayout(unittest.TestCase):
             max(k["x"] + k["width"] for k in numpad), kb.get_side_x(FRAME[1])
         )
 
+    def test_icon_column_order(self):
+        kb, keys = self.keys()
+        side_x = kb.get_side_x(FRAME[1])
+        column = sorted(
+            (k for k in keys if k["x"] == side_x and k["label"] != kb.QUIT),
+            key=lambda k: k["y"],
+        )
+        self.assertEqual(
+            [k["label"] for k in column], [kb.COPY, kb.CLEAR, kb.SETTINGS]
+        )
+
+    def test_space_row_still_matches_letter_width(self):
+        kb, keys = self.keys()
+        space_row_y = max(k["y"] for k in keys)
+        row = [k for k in keys if k["y"] == space_row_y]
+        left = min(k["x"] for k in row)
+        right = max(k["x"] + k["width"] for k in row)
+        self.assertNotIn(kb.COPY, [k["label"] for k in row])
+        self.assertEqual(right - left, kb.get_keyboard_width())
+
     def test_numpad_toggle_guards_next_press(self):
         kb = VirtualKeyboard()
         kb.handle_key_action(VirtualKeyboard.NUMPAD)
