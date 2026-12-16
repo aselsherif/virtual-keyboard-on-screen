@@ -852,12 +852,6 @@ class VirtualKeyboard:
         state = depth_state.get("state", "released")
         return f"Depth z:{z:+.3f} base:{baseline:+.3f} d:{delta:+.3f} {state}"
 
-    def draw_depth_debug(self, frame, depth_state, x=50, y=155):
-        """Show compact depth debug in DEPTH mode only."""
-        if self.mode != self.DEPTH_MODE or not depth_state:
-            return x
-        return self.draw_status_box(frame, self.format_depth_debug(depth_state), x, y=y)
-
     def draw_language(self, frame, x):
         return self.draw_status_box(
             frame, f"Language: {self.language} (L)", x
