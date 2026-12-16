@@ -17,7 +17,7 @@ from streamlit_webrtc import VideoProcessorBase, WebRtcMode, webrtc_streamer
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
 from performance import PerformanceTracker
-from pipeline import process_frame
+from pipeline import FrameStatusTracker, process_frame
 
 # The keyboard is laid out in pixels for a 1280 px wide frame
 FRAME_WIDTH = 1280
@@ -36,6 +36,7 @@ class KeyboardProcessor(VideoProcessorBase):
             position_y=500,
             show_quit_key=False
         )
+        self.status_tracker = FrameStatusTracker()
         self.metrics = PerformanceTracker()
         # recv() runs on a worker thread, the buttons on Streamlit's thread
         self.lock = threading.Lock()
@@ -52,7 +53,11 @@ class KeyboardProcessor(VideoProcessorBase):
 
         with self.lock:
             image = process_frame(
-                image, self.tracker, self.keyboard, self.metrics
+                image,
+                self.tracker,
+                self.keyboard,
+                status_tracker=self.status_tracker,
+                metrics=self.metrics,
             )
 
         return av.VideoFrame.from_ndarray(image, format="bgr24")
@@ -110,6 +115,10 @@ with st.sidebar:
             with processor.lock:
                 processor.keyboard.toggle_language()
 
+        if st.button("Copy text", use_container_width=True):
+            with processor.lock:
+                processor.keyboard.copy_typed_text()
+
         if st.button("Clear text", use_container_width=True):
             with processor.lock:
                 processor.keyboard.clear_all()
@@ -127,8 +136,22 @@ def show_typed_text():
         mode = current.keyboard.mode
         language = current.keyboard.language
 
-    st.markdown(f"**Mode:** {mode} · **Language:** {language}")
+        copy_feedback = current.keyboard.copy_feedback
+        shift_active = current.keyboard.shift_active
+        caps_lock = current.keyboard.caps_lock
+
+    st.markdown(
+        f"**Mode:** {mode} · **Language:** {language} · "
+        f"**Shift:** {'ON' if shift_active else 'off'} · "
+        f"**Caps:** {'ON' if caps_lock else 'off'}"
+    )
     st.code(text or " ", language=None)
+    if copy_feedback:
+        st.caption(copy_feedback)
+    st.caption(
+        "Copy uses the system clipboard on the machine running the app. "
+        "The code block above also has a built-in copy button."
+    )
 
 
 show_typed_text()

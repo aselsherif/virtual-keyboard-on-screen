@@ -13,13 +13,15 @@ draw the keyboard. No custom dataset or training is needed.
 - 🎥 **Real-time hand tracking** from a regular webcam, using the bundled
   MediaPipe model.
 - ⌨️ **On-screen QWERTY keyboard** with `SPACE`, `BKSP` (backspace), `CLEAR`,
-  `CAPS` and `MODE` keys.
+  `CAPS`, `SHIFT` (one-shot), `ENTER`, `COPY` and `MODE` keys.
 - 🖐️ **Two ways to press a key**, switchable at any time:
   - 🤏 **PINCH**: point at a key, then pinch your thumb and index finger.
   - ⏳ **DWELL**: hold your finger still on a key until it fills up.
 - 🔁 **Key repeat**: keep pinching on a key to type it repeatedly.
 - 👀 **Visual feedback**: hand skeleton, fingertip cursor, highlighted key under
   the finger, dwell progress bar and the current mode.
+- ⚠️ **Status warnings**: shows `No hand detected` and `Low lighting` when
+  tracking is unavailable or frames are too dark.
 - 📈 **Performance overlay**: smoothed FPS and per-frame processing time, also
   logged periodically for evaluation.
 
@@ -196,12 +198,23 @@ it turns yellow.
 | `MODE` key on the virtual keyboard | Switch between PINCH and DWELL |
 | `M` on your computer keyboard | Switch between PINCH and DWELL |
 | `CAPS` | Toggle upper / lower case (on by default; green when on) |
+| `SHIFT` | One-shot: capitalizes only the next applicable English letter, then resets |
+| `ENTER` | Insert a new line |
 | `BKSP` | Delete the last character |
+| `COPY` | Copy the full typed text to the system clipboard |
 | `CLEAR` | Delete all text |
 | `SPACE` | Type a space |
 | `Q` on your computer keyboard | Quit |
 
 The current mode is shown under the text box.
+
+### Warnings and typing notes
+
+- `No hand detected` appears after a short grace period when MediaPipe loses the hand.
+- `Low lighting` appears when average frame brightness stays below a configurable threshold.
+- If the room is bright but no hand is detected, the app shows `No hand detected` (not `Low lighting`).
+- `SHIFT` is one-shot: it affects the next applicable English letter only. Pressing special keys (ENTER, BKSP, SPACE, COPY, MODE, language switch, etc.) does not consume it. With CAPS on, SHIFT inverts case for that next English letter (XOR behavior).
+- `COPY` copies the full text buffer, including newlines and Arabic characters. On desktop it uses the OS clipboard. On a remote Streamlit deployment, the browser code-block copy button is the reliable user clipboard path.
 
 ## 📁 Project structure
 
@@ -213,6 +226,7 @@ virtual-keyboard/
 │   ├── main.py                # Desktop app: webcam loop and window
 │   ├── streamlit_app.py       # Web app: browser webcam over WebRTC
 │   ├── pipeline.py            # Per-frame logic shared by both apps
+│   ├── clipboard.py           # Cross-platform clipboard helper (stdlib)
 │   ├── performance.py         # FPS/processing metrics and periodic logging
 │   ├── requirements.txt       # Dependencies for the web app (deploys)
 │   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch
@@ -266,8 +280,9 @@ Settings are currently set in code:
 - The distance hint is a relative palm-size estimate, not centimeters; palm size
   varies between users. See [docs/distance-estimation.md](docs/distance-estimation.md).
 - There is no calibration step yet.
-- The keyboard has letters only (no numbers, punctuation or Enter).
-- Typed text appears in the app window only; it is not sent to other apps.
+- The main letter rows do not include every symbol/punctuation key; the numpad provides digits.
+- Brightness-based low-light detection is heuristic (average frame luminance), so very dark scenes or unusual camera exposure can be misclassified.
+- On remote web deployments, OS clipboard commands copy on the server, not the user's browser; use the Streamlit code-block copy button there.
 - The keyboard layout uses fixed pixel positions designed for 1280×720.
 
 ## 🗺️ Roadmap
