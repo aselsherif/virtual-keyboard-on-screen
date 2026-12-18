@@ -90,14 +90,21 @@ async def keyboard_socket(websocket: WebSocket):
         await websocket.close(code=1003)
 
 
-# The page and the files it needs. /src and /models are also what option 1
-# loads, so both prototypes can be served from here.
-routes = [
-    WebSocketRoute(SOCKET_PATH, keyboard_socket),
-    Mount("/web", StaticFiles(directory=ROOT / "web", html=True)),
-    Mount("/src", StaticFiles(directory=ROOT / "src")),
-    Mount("/models", StaticFiles(directory=ROOT / "models")),
-]
+def make_routes(prefix=""):
+    """The pages and the files they need, under ``prefix`` (e.g. "/base").
+
+    /src and /models are also what option 1 loads, so both prototypes can
+    be served from here.
+    """
+    return [
+        WebSocketRoute(prefix + SOCKET_PATH, keyboard_socket),
+        Mount(prefix + "/web", StaticFiles(directory=ROOT / "web", html=True)),
+        Mount(prefix + "/src", StaticFiles(directory=ROOT / "src")),
+        Mount(prefix + "/models", StaticFiles(directory=ROOT / "models")),
+    ]
+
+
+routes = make_routes()
 
 
 async def _home(request):

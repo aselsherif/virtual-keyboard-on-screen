@@ -16,7 +16,10 @@ import {
 } from "../shared/hands.js";
 
 const MODEL_URL = new URL("../../models/hand_landmarker.task", import.meta.url).href;
-const SOCKET_PATH = "/api/keyboard/ws";
+// Relative to this page, so it also works when the app is served under a
+// prefix (Streamlit Community Cloud serves it under "/~/+/")
+const SOCKET_PATH = "api/keyboard/ws";
+const APP_ROOT = new URL("../../", import.meta.url);
 
 const params = new URLSearchParams(location.search);
 document.body.classList.toggle("embedded", params.has("embedded"));
@@ -24,9 +27,10 @@ document.body.classList.toggle("embedded", params.has("embedded"));
 // Same origin by default; ?server=wss://host lets a static page use a
 // server somewhere else
 function socketUrl() {
-  if (params.has("server")) return new URL(SOCKET_PATH, params.get("server")).href;
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${location.host}${SOCKET_PATH}`;
+  const url = new URL(SOCKET_PATH, params.has("server") ? params.get("server") : APP_ROOT);
+  if (url.protocol === "https:") url.protocol = "wss:";
+  if (url.protocol === "http:") url.protocol = "ws:";
+  return url.href;
 }
 
 const video = document.getElementById("video");
