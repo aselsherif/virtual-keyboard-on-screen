@@ -10,7 +10,7 @@ Run on its own:
     uv run uvicorn --app-dir src web_server:app --port 8001
 
 then open http://localhost:8001/. The same ``routes`` are also mounted
-inside Streamlit by streamlit_browser_app.py.
+inside Streamlit by app.py.
 """
 
 import json

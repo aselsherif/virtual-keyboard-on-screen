@@ -195,7 +195,7 @@ Two prototypes move hand detection into the user's browser
 Both can also run inside one Streamlit app:
 
 ```bash
-uv run --extra web streamlit run src/streamlit_browser_app.py
+uv run --extra web streamlit run src/app.py
 ```
 
 See [docs/browser-deployment-options.md](docs/browser-deployment-options.md)
@@ -361,7 +361,7 @@ virtual-keyboard/
 │   ├── browser_runtime.py     # Browser prototypes: landmarks in, keyboard out
 │   ├── draw_recorder.py       # Records cv2 drawing as canvas commands
 │   ├── web_server.py          # Option 2: WebSocket server (Starlette)
-│   ├── streamlit_browser_app.py # Both prototypes in Streamlit (st.App)
+│   ├── app.py                 # Both prototypes in Streamlit (st.App)
 │   └── streamlit_browser_ui.py  # Its Streamlit page
 ├── web/                       # Browser prototypes (option 1, option 2, shared JS)
 ├── tests/                     # Unit tests (run without a webcam)

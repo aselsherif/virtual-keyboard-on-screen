@@ -5,7 +5,7 @@ to Streamlit's own. Here they are the routes from web_server.py: the static
 pages, the Python files option 1 loads, the model, and option 2's WebSocket.
 ``streamlit run`` detects the ``app`` object below and serves it:
 
-    uv run streamlit run src/streamlit_browser_app.py
+    uv run --extra web streamlit run src/app.py
 
 The Streamlit page itself is streamlit_browser_ui.py.
 """
