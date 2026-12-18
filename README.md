@@ -182,6 +182,25 @@ Every frame goes from the browser to the server and back, so expect some
 lag on a free host. DWELL mode copes with it better than PINCH with key
 repeat.
 
+### 🧪 Prototypes: hand tracking in the browser
+
+Two prototypes move hand detection into the user's browser
+(MediaPipe JS on the user's GPU), so no video goes to the server:
+
+- **Option 1**: the keyboard's Python runs in the browser with Pyodide.
+  No server work at all.
+- **Option 2**: only the hand landmarks go to a Python server over a
+  WebSocket, and it sends back what to draw.
+
+Both can also run inside one Streamlit app:
+
+```bash
+uv run --extra web streamlit run src/streamlit_browser_app.py
+```
+
+See [docs/browser-deployment-options.md](docs/browser-deployment-options.md)
+for the comparison, measurements and how to run each one on its own.
+
 ## 🖥️ Screen layout
 
 ```
@@ -337,11 +356,19 @@ virtual-keyboard/
 │   ├── requirements.txt       # Dependencies for the web app (deploys)
 │   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch, gestures
 │   ├── keyboard.py            # Keyboard layout, modes, key presses, caret, drawing
-│   └── modal.py               # Quit confirmation and settings modals
+│   ├── modal.py               # Quit confirmation and settings modals
+│   ├── drawing.py             # Pixel drawing helpers (panel blend, dimming)
+│   ├── browser_runtime.py     # Browser prototypes: landmarks in, keyboard out
+│   ├── draw_recorder.py       # Records cv2 drawing as canvas commands
+│   ├── web_server.py          # Option 2: WebSocket server (Starlette)
+│   ├── streamlit_browser_app.py # Both prototypes in Streamlit (st.App)
+│   └── streamlit_browser_ui.py  # Its Streamlit page
+├── web/                       # Browser prototypes (option 1, option 2, shared JS)
 ├── tests/                     # Unit tests (run without a webcam)
 ├── docs/
 │   ├── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
-│   └── distance-estimation.md # Relative palm-size distance hints and tuning
+│   ├── distance-estimation.md # Relative palm-size distance hints and tuning
+│   └── browser-deployment-options.md # Pyodide vs WebSocket prototypes compared
 ├── setup.sh                   # Install dependencies with uv
 ├── run.sh                     # Start the desktop app with uv
 ├── run_web.sh                 # Start the web app with uv

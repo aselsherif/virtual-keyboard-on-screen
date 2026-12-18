@@ -103,8 +103,7 @@ Open http://localhost:8000/web/option1-pyodide/
 Option 2 (Python server with the WebSocket):
 
 ```bash
-uv sync --extra web
-uv run uvicorn --app-dir src web_server:app --port 8001
+uv run --extra web uvicorn --app-dir src web_server:app --port 8001
 ```
 
 Open http://localhost:8001/web/option2-websocket/
@@ -112,12 +111,80 @@ Open http://localhost:8001/web/option2-websocket/
 Both options inside Streamlit:
 
 ```bash
-uv run streamlit run src/streamlit_browser_app.py
+uv run --extra web streamlit run src/streamlit_browser_app.py
 ```
 
 The browser only allows the camera on `localhost` or over HTTPS.
 
+Each page has a **Test pattern (no camera)** button that feeds a moving
+image instead of the webcam, to try the loop where there is no camera.
+
 ## Measured results
 
-Filled in from the prototypes' on-screen metrics, on the same machine and
-camera. See the end of this file.
+Measured on 18 Dec 2026 on a MacBook (Apple Silicon), Chromium, MediaPipe
+on the GPU delegate, both pages embedded in the Streamlit app on
+localhost, with the keyboard shown. Numbers are the pages' own smoothed
+on-screen metrics.
+
+**Caveat:** the embedded browser used for these runs blocks the camera,
+so they use the test pattern: **no hand in view**. Detection with no hand
+runs the full palm detector every frame, which is MediaPipe's slower path;
+with a hand it mostly tracks. Python also draws less without a hand (no
+skeleton, cursor or pinch bar). Re-check with a real webcam.
+
+| | Option 1, draw commands | Option 1, cv2 pixels | Option 2, WebSocket |
+|---|---|---|---|
+| Detect (MediaPipe JS, GPU) | 7.1 ms | 7.2 ms | 6.6 ms |
+| Python per frame | 1.0 ms | 7.9 ms (5.8 ms drawing + frame copies in and out of WASM) | 0.8–1.1 ms on the server |
+| Network per frame | none | none | 3.6–6.4 ms round trip on localhost; 0.1 KB up (about 1–2 KB with hands), 4.7 KB down |
+| Whole frame in the browser | 8.3 ms | 15.3 ms | detect + draw, about 7 ms; the drawing arrives one round trip later |
+| Frames per second (test pattern, not capped at 30) | ~110 | ~63 | ~120 drawn, ~76–91 server answers/s |
+| First load, empty cache | ~31 MB, ~10 s (Pyodide 3.7 s, NumPy + OpenCV 5.0 s, MediaPipe 1.4 s) | same | ~8 MB (MediaPipe JS + WASM + model) |
+| Load, cached | ~5 s (mostly unpacking OpenCV) | same | ~0.2 s |
+
+What the numbers say:
+
+- Both options are well within a 30 fps camera's 33 ms per frame. The
+  Python part is cheap once it doesn't have to run MediaPipe.
+- In option 1, **draw commands are about 8 times cheaper than cv2 pixels**,
+  because no frame is copied into and out of WASM. The pixel mode is
+  still fine at 30 fps.
+- Option 2's cost is the network. On localhost it's a few ms. On a real
+  host, expect the round trip to the server (often 30–150 ms): the keyboard
+  overlay trails the hand by that much, and gestures react that much later.
+  The page sends one frame at a time and skips frames while waiting, so
+  lag doesn't build up. DWELL copes with it better than PINCH, as with the
+  current WebRTC version.
+- Option 1's cost is the first load: about 31 MB and about 10 s before the
+  camera can start, then about 5 s on later visits.
+
+## Things to know before choosing
+
+- **Option 2 runs one frame at a time per server process.** The draw
+  recorder swaps `cv2` in the app's modules while a frame runs, so frames
+  can't run in parallel threads. At about 1 ms a frame, one process can
+  serve roughly 30 users at 30 fps; more users need more processes
+  (workers), each holding its own users' keyboards.
+- **Option 2 keeps state on the server.** A dropped connection loses the
+  typed text unless it is saved somewhere. Option 1 keeps it in the tab.
+- **Option 1 runs a different Python.** Pyodide 314.x is Python 3.14 with
+  OpenCV 4.11; the desktop app uses 3.13 with OpenCV 5.1. The app's code
+  works on both today, but new dependencies must exist for Pyodide.
+- **`/src` is served as static files** (option 1 downloads the Python
+  files). That's fine for an open-source repo; don't put secrets there.
+- **Streamlit Community Cloud** starts apps with `streamlit run`, which
+  detects `st.App`. That is how it ran here locally; it hasn't been tried
+  on Community Cloud itself.
+
+## Recommendation
+
+For the graduation project's deployment, **option 1 with draw commands**
+fits best: no server cost, no network lag, nothing to scale, and it works
+offline once loaded. The price is the first load, which a loading screen
+covers. It can still be published as a Streamlit app through
+`streamlit_browser_app.py` if Streamlit hosting is wanted.
+
+Option 2 is the better choice if the Python logic must stay on the server
+(for example, to log every keystroke centrally or to use packages that
+Pyodide doesn't have), or if a ~30 MB first load is unacceptable for the
+target users.
