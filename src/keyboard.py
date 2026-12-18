@@ -4,6 +4,7 @@ import math
 import time
 import unicodedata
 
+import drawing
 from modal import ConfirmModal, SettingsModal
 from clipboard import ClipboardError, copy_text
 
@@ -989,12 +990,8 @@ class VirtualKeyboard:
         if x2 <= x1 or y2 <= y1:
             return
 
-        region = frame[y1:y2, x1:x2]
-        gray = region.copy()
-        gray[:] = self.panel_color
-        cv2.addWeighted(
-            gray, self.panel_opacity, region, 1 - self.panel_opacity, 0,
-            dst=region
+        drawing.blend_rect(
+            frame, x1, y1, x2, y2, self.panel_color, self.panel_opacity
         )
 
     def get_display_label(self, label):
