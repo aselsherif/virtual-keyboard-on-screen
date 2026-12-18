@@ -18,6 +18,11 @@ detected on the *unmirrored* camera image.
 
 import json
 
+# Imported here, not on first use: Streamlit drops changed modules from
+# sys.modules when the app's files change, and a late import would then
+# patch fresh copies of keyboard/pipeline while frames still run through
+# the ones already loaded (and nothing would be recorded).
+from draw_recorder import DrawRecorder
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
 from performance import PerformanceTracker
@@ -137,9 +142,6 @@ class BrowserSession:
     def process_commands(self, hands, width, height, brightness):
         """Run a frame without pixels; return its drawing as commands."""
         if self._recorder is None:
-            # Imported here so the pixel path never needs it
-            from draw_recorder import DrawRecorder
-
             self._recorder = DrawRecorder()
         self.tracker.set_hands(hands)
         return self._recorder.record(self._run, width, height, brightness)
