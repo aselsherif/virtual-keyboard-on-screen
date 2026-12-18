@@ -87,7 +87,7 @@ would not be practical: sending landmarks through a Streamlit component
 value reruns the whole script for every message, which can't keep up with
 30 frames a second.
 
-The prototype includes `src/streamlit_browser_app.py`, one `st.App` that
+The prototype includes `src/app.py`, one `st.App` that
 serves both options, so both can be tried inside Streamlit.
 
 ## Running the prototypes
@@ -111,7 +111,7 @@ Open http://localhost:8001/web/option2-websocket/
 Both options inside Streamlit:
 
 ```bash
-uv run --extra web streamlit run src/streamlit_browser_app.py
+uv run --extra web streamlit run src/app.py
 ```
 
 The browser only allows the camera on `localhost` or over HTTPS.
@@ -182,7 +182,7 @@ For the graduation project's deployment, **option 1 with draw commands**
 fits best: no server cost, no network lag, nothing to scale, and it works
 offline once loaded. The price is the first load, which a loading screen
 covers. It can still be published as a Streamlit app through
-`streamlit_browser_app.py` if Streamlit hosting is wanted.
+`src/app.py` if Streamlit hosting is wanted.
 
 Option 2 is the better choice if the Python logic must stay on the server
 (for example, to log every keystroke centrally or to use packages that
