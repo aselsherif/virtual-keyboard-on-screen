@@ -77,13 +77,6 @@ class HandTracker:
         distance_smoothing_alpha=DISTANCE_SMOOTHING_ALPHA,
         distance_hysteresis_ratio=DISTANCE_HYSTERESIS_RATIO,
     ):
-        # Import MediaPipe lazily so pure-math helpers (hand size / pinch
-        # ratio) and depth logic can be tested without the mediapipe runtime.
-        import mediapipe as mp
-
-        self._mp = mp
-        self.base_options = mp.tasks.BaseOptions
-        self.vision = mp.tasks.vision
         self.MARK_PINCH = mark_pinch
 
         # Distance-estimate configuration (relative, not centimeters).
@@ -97,21 +90,13 @@ class HandTracker:
         self._smoothed_palm_width = None
         self._distance_state = "ok"  # one of: ok, too_far, too_close
 
-        # Configure the hand landmarker
-        options = self.vision.HandLandmarkerOptions(
-            base_options=self.base_options(
-                model_asset_path=str(model_path)
-            ),
-            running_mode=self.vision.RunningMode.VIDEO,
-            num_hands=max_hands,
-            min_hand_detection_confidence=detection_confidence,
-            min_hand_presence_confidence=presence_confidence,
-            min_tracking_confidence=tracking_confidence
-        )
-
         # Initialize the pretrained model
-        self.landmarker = (
-            self.vision.HandLandmarker.create_from_options(options)
+        self.landmarker = self._create_landmarker(
+            model_path,
+            max_hands,
+            detection_confidence,
+            presence_confidence,
+            tracking_confidence,
         )
 
         # Depth press state (index fingertip landmark 8, relative z).
@@ -132,6 +117,40 @@ class HandTracker:
             "press_event": False,
             "state": "released",
         }
+
+    def _create_landmarker(
+        self,
+        model_path,
+        max_hands,
+        detection_confidence,
+        presence_confidence,
+        tracking_confidence,
+    ):
+        """Create the MediaPipe hand landmarker.
+
+        A subclass can return something else here: the browser versions
+        (browser_runtime.py) get the landmarks from MediaPipe's JavaScript
+        build instead, so they skip the Python runtime entirely.
+        """
+        # Import MediaPipe lazily so pure-math helpers (hand size / pinch
+        # ratio) and depth logic can be tested without the mediapipe runtime.
+        import mediapipe as mp
+
+        self._mp = mp
+        self.base_options = mp.tasks.BaseOptions
+        self.vision = mp.tasks.vision
+
+        options = self.vision.HandLandmarkerOptions(
+            base_options=self.base_options(
+                model_asset_path=str(model_path)
+            ),
+            running_mode=self.vision.RunningMode.VIDEO,
+            num_hands=max_hands,
+            min_hand_detection_confidence=detection_confidence,
+            min_hand_presence_confidence=presence_confidence,
+            min_tracking_confidence=tracking_confidence
+        )
+        return self.vision.HandLandmarker.create_from_options(options)
 
     def detect(self, frame, timestamp_ms):
         import cv2
