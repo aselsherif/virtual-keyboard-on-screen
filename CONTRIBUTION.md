@@ -19,9 +19,9 @@ commits and pull requests.
   right-aligned text ([#2]).
 - **Interface:** settings window, icon buttons, see-through key panel, metrics
   bar, and a keyboard that stays hidden until needed ([#8]).
-- **Gestures and text cursor:** two open palms show the keyboard, a closed right
-  fist hides it ([#8]), and pointing with the index finger moves the text
-  cursor ([#9]).
+- **Gestures and text cursor:** two open palms show the keyboard ([#8]),
+  a thumb up confirms a window or hides the keyboard, and pointing with the index
+  finger moves the text cursor ([#9]).
 - **Web app:** the first Streamlit version over WebRTC ([#3]), then the current
   one, which runs entirely in the user's browser with MediaPipe JS and Pyodide
   ([#9]).
