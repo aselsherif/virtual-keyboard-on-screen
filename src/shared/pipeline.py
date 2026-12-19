@@ -332,7 +332,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
 
     # All live metrics sit in one bar at the bottom of the screen.
     metric_texts = [format_metrics(fps, processing_ms)]
-    if pinch_ratio is not None:
+    if keyboard.mode == keyboard.PINCH_MODE and pinch_ratio is not None:
         metric_texts.append(f"Pinch: {pinch_ratio:.2f} / {pinch_threshold:.2f}")
     if keyboard.mode == keyboard.DEPTH_MODE:
         metric_texts.append(keyboard.format_depth_debug(depth_state))
