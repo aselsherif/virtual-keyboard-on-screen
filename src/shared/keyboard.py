@@ -95,7 +95,8 @@ class VirtualKeyboard:
         self.quit_requested = False
         # Settings (changed from the settings modal)
         self.show_metrics = True
-        # Two open palms show the keyboard; a 1 s right fist hides it
+        # Two open palms show the keyboard; a thumb up confirms a
+        # modal or hides the keyboard
         self.gestures_enabled = True
         # The web app has no window to close, so it hides X (Q)
         self.show_quit_key = show_quit_key
@@ -365,6 +366,17 @@ class VirtualKeyboard:
 
         if self.active_modal is self.settings_modal:
             self.handle_key_action(SettingsModal.DONE)
+
+    def confirm_or_hide(self):
+        """Thumb up: press the open modal's main button (DONE, QUIT).
+
+        With no modal open, hide the keyboard instead.
+        """
+
+        if self.active_modal is not None:
+            self.handle_key_action(self.active_modal.DEFAULT)
+        else:
+            self.set_keyboard_visible(False)
 
     def set_keyboard_visible(self, visible):
         if visible == self.keyboard_visible:

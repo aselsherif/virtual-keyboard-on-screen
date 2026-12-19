@@ -222,12 +222,15 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
     )
 
     # Hand gestures (can be turned off in settings): two open palms facing
-    # the screen show the keyboard; a right fist held for 1 s hides it
-    if keyboard.gestures_enabled and keyboard.active_modal is None:
-        if tracker.update_open_palms(results):
+    # the screen show the keyboard; a thumb up confirms the open modal or,
+    # when there is none, hides the keyboard
+    thumb_up = False
+    if keyboard.gestures_enabled:
+        thumb_up = tracker.shows_thumb_up(results, frame.shape)
+        if tracker.update_open_palms(results) and keyboard.active_modal is None:
             keyboard.set_keyboard_visible(True)
-        if tracker.update_right_fist(results):
-            keyboard.set_keyboard_visible(False)
+        if tracker.update_thumb_up(results, frame.shape):
+            keyboard.confirm_or_hide()
     else:
         tracker.reset_gestures()
 
@@ -247,6 +250,10 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         finger_position,
         frame.shape
     )
+
+    # A thumb up is a gesture, not typing: don't press the key behind it
+    if thumb_up:
+        hovered_key = None
 
     # Pointing with only the index finger moves the text caret
     keyboard.follow_finger(tracker.update_pointing(results))

@@ -39,7 +39,7 @@ Each point has `x` and `y` (where it is in the picture, from 0 to 1) and `z`
 
 ```mermaid
 flowchart TD
-    A["21 points per hand"] --> B["Check the show / hide gestures<br/>two open palms, or a right fist"]
+    A["21 points per hand"] --> B["Check the gestures<br/>two open palms, or a thumb up"]
     B --> C["Update the warnings<br/>no hand, low lighting"]
     C --> D["Find the index fingertip<br/>in pixels"]
     D --> E["Find the key under the fingertip"]

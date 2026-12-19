@@ -23,6 +23,8 @@ class ConfirmModal:
     # Button labels (shared by every modal; only one is open at a time)
     CANCEL = "MODAL_CANCEL"
     CONFIRM = "MODAL_CONFIRM"
+    # The button that the thumb-up gesture presses
+    DEFAULT = CONFIRM
 
     def __init__(
         self,
@@ -136,7 +138,7 @@ class ConfirmModal:
 
 class SettingsModal:
     """Settings dialog: activation mode, dwell timing, whether the metrics
-    bar shows, and whether hand gestures show/hide the keyboard.
+    bar shows, and whether hand gestures are on.
 
     Works like ConfirmModal (the keyboard draws its buttons as keys), but
     only DONE closes it, so the values can be changed several times.
@@ -153,6 +155,7 @@ class SettingsModal:
     METRICS = "SETTINGS_METRICS"
     GESTURES = "SETTINGS_GESTURES"
     DONE = "SETTINGS_DONE"
+    DEFAULT = DONE  # Pressed by the thumb-up gesture
 
     DWELL_MIN = 0.3   # seconds
     DWELL_MAX = 2.0
@@ -237,7 +240,8 @@ class SettingsModal:
                 "width": wide, "height": size,
             },
             {
-                # Two open palms show the keyboard; right fist hides it
+                # Two open palms show the keyboard; a thumb up
+                # confirms a modal or hides the keyboard
                 "label": self.GESTURES,
                 "text": "ON" if gestures_on else "OFF",
                 "color": (0, 255, 0) if gestures_on else (160, 160, 160),

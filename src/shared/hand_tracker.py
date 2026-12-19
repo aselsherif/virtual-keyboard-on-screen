@@ -44,10 +44,17 @@ class HandTracker:
     FINGER_EXTENDED_RATIO = 1.15
     # Hold the gesture this long before it fires (avoids passing hands).
     PALMS_HOLD_SECONDS = 0.4
-    # Right-hand fist (hides the keyboard): fingers count as curled when
-    # the tip is no farther from the wrist than this times the PIP joint.
+    # Fingers count as curled when the tip is no farther from the wrist
+    # than this times the PIP joint.
     FINGER_CURLED_RATIO = 1.0
-    FIST_HOLD_SECONDS = 1.0
+    # Thumb up (confirms a modal, or hides the keyboard). The thumb must
+    # point up within this angle, and its tip must be this much higher than
+    # the rest of the hand (as a ratio of hand size, landmarks 0 -> 9).
+    THUMB_UP_MAX_TILT_DEGREES = 40.0
+    THUMB_UP_MIN_RISE_RATIO = 0.25
+    THUMB_UP_HOLD_SECONDS = 0.5
+    # A tracking glitch this short doesn't restart the hold.
+    THUMB_UP_GRACE_SECONDS = 0.3
     # Pointing with only the index finger (moves the text caret): how long
     # to hold it before it counts, and how long a lost shape is forgiven.
     POINT_HOLD_SECONDS = 0.2
@@ -241,17 +248,6 @@ class HandTracker:
         )
 
     @classmethod
-    def is_fist(cls, landmarks):
-        """All four fingers curled in (the thumb is ignored)."""
-
-        wrist = landmarks[0]
-        return all(
-            cls._distance(wrist, landmarks[tip])
-            <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
-            for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20))
-        )
-
-    @classmethod
     def is_pointing(cls, landmarks):
         """Only the index finger is open; the thumb is ignored."""
 
@@ -291,38 +287,60 @@ class HandTracker:
         self._point_last = now
         return now - self._point_since >= self.POINT_HOLD_SECONDS
 
-    @staticmethod
-    def find_hand(results, label):
-        """Landmarks of the hand MediaPipe labels "Right"/"Left", or None.
-
-        MediaPipe labels hands assuming a mirrored (selfie) image, which is
-        what process_frame feeds it, so "Right" is the user's right hand.
-        """
-        handedness = getattr(results, "handedness", None) or []
-        for hand, categories in zip(results.hand_landmarks or [], handedness):
-            if categories and categories[0].category_name == label:
-                return hand
-        return None
-
-    def update_right_fist(self, results, now=None):
-        """True once, when the right hand has been a fist long enough.
-
-        Fires again only after the fist opens (or the hand leaves).
-        """
-        now = time.monotonic() if now is None else now
-        hand = self.find_hand(results, "Right")
-
-        if hand is None or not self.is_fist(hand):
-            self._fist_since = None
-            self._fist_fired = False
+    @classmethod
+    def is_thumb_up(cls, landmarks, frame_shape):
+        """The four fingers curled in and the thumb pointing up."""
+        wrist = landmarks[0]
+        if any(
+            cls._distance(wrist, landmarks[tip])
+            > cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
+            for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20))
+        ):
             return False
 
-        if getattr(self, "_fist_since", None) is None:
-            self._fist_since = now
-            self._fist_fired = False
+        # In pixels, so the angle is right on a frame that isn't square
+        height, width = frame_shape[:2]
+        points = [(p.x * width, p.y * height) for p in landmarks]
+        base, tip = points[2], points[4]
 
-        if not self._fist_fired and now - self._fist_since >= self.FIST_HOLD_SECONDS:
-            self._fist_fired = True
+        # y grows downward, so "higher" means a smaller y
+        tilt = math.degrees(math.atan2(abs(tip[0] - base[0]), base[1] - tip[1]))
+        if tilt > cls.THUMB_UP_MAX_TILT_DEGREES:
+            return False
+
+        # A plain fist also has its thumb up, but next to the fingers
+        hand_size = math.dist(points[0], points[9])
+        highest = min(y for i, (_, y) in enumerate(points) if i not in (1, 2, 3, 4))
+        return highest - tip[1] >= cls.THUMB_UP_MIN_RISE_RATIO * hand_size > 0
+
+    @classmethod
+    def shows_thumb_up(cls, results, frame_shape):
+        """True while either hand is a thumb up."""
+        return any(
+            cls.is_thumb_up(hand, frame_shape)
+            for hand in results.hand_landmarks or []
+        )
+
+    def update_thumb_up(self, results, frame_shape, now=None):
+        """True once, when a thumb up has been held long enough.
+
+        A short loss (a tracking glitch) doesn't restart the hold. Fires
+        again only after the thumb goes down and up again.
+        """
+        now = time.monotonic() if now is None else now
+        last = getattr(self, "_thumb_last", None)
+        if last is None or now - last > self.THUMB_UP_GRACE_SECONDS:
+            self._thumb_since = None
+            self._thumb_fired = False
+
+        if not self.shows_thumb_up(results, frame_shape):
+            return False
+
+        self._thumb_last = now
+        if self._thumb_since is None:
+            self._thumb_since = now
+        if not self._thumb_fired and now - self._thumb_since >= self.THUMB_UP_HOLD_SECONDS:
+            self._thumb_fired = True
             return True
         return False
 
@@ -330,8 +348,9 @@ class HandTracker:
         """Forget gestures in progress (e.g. while gestures are turned off)."""
         self._palms_since = None
         self._palms_fired = False
-        self._fist_since = None
-        self._fist_fired = False
+        self._thumb_since = None
+        self._thumb_last = None
+        self._thumb_fired = False
 
     @staticmethod
     def palm_orientation(landmarks):

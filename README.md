@@ -56,7 +56,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 | Gesture | Result |
 |---|---|
 | Two open palms facing the screen, for 0.4 s | Shows the keyboard |
-| Right fist, for 1 s | Hides the keyboard |
+| Thumb up with either hand, for 0.5 s | Confirms the open window (**DONE** in the settings, **QUIT** when closing the app). With no window open, hides the keyboard |
 | Only the index finger open, pointing at the text box | The text cursor follows your finger. Open your hand to leave it there |
 
 ### Shortcuts on your computer's keyboard
@@ -70,7 +70,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 | `Q` | Quit (desktop) or stop the camera (web) |
 
 In the settings you can change the mode and the dwell time, and turn the metrics
-and the show / hide gestures on or off. They reset when the app restarts.
+and the open palms and thumb up gestures on or off. They reset when the app restarts.
 
 `SHIFT` capitalizes only the next letter; `CAPS` stays on until you press it
 again.
@@ -119,7 +119,7 @@ uv run python -m unittest discover -s tests
   allow the camera on `localhost` or HTTPS.
 - **I can't see the keyboard:** it starts hidden. Show two open palms, or press
   the keyboard button or the text box.
-- **The keyboard hides by itself:** a right fist hides it. Turn off
+- **The keyboard hides by itself:** a thumb up hides it. Turn off
   **Hand gestures** in the settings.
 - **The hand isn't detected:** use even lighting, keep your whole hand in view
   and avoid busy backgrounds.

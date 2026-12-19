@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.shared.hand_tracker import HandTracker
+from src.shared.keyboard import VirtualKeyboard
 from test_hand_size_pinch import FakeLandmark, make_landmarks
 
 
@@ -134,69 +135,6 @@ class TestPrimaryHand(unittest.TestCase):
         self.assertIs(results.hand_landmarks[0], LEFT_PALM)
 
 
-class Category:
-    def __init__(self, name):
-        self.category_name = name
-
-
-def labelled(*pairs):
-    """Results from (hand, "Right"/"Left") pairs, like MediaPipe's."""
-    return Results(
-        [hand for hand, _ in pairs],
-        handedness=[[Category(name)] for _, name in pairs],
-    )
-
-
-class TestRightFist(unittest.TestCase):
-
-    def test_fist_shape(self):
-        self.assertTrue(HandTracker.is_fist(fist(RIGHT_PALM)))
-        self.assertFalse(HandTracker.is_fist(RIGHT_PALM))
-
-    def test_right_fist_fires_after_one_second(self):
-        t = tracker()
-        results = labelled((fist(RIGHT_PALM), "Right"))
-        self.assertFalse(t.update_right_fist(results, now=0.0))
-        self.assertFalse(t.update_right_fist(results, now=0.9))
-        self.assertTrue(t.update_right_fist(results, now=1.0))
-        self.assertFalse(t.update_right_fist(results, now=2.0))
-
-    def test_left_fist_does_not_fire(self):
-        t = tracker()
-        results = labelled((fist(LEFT_PALM), "Left"))
-        t.update_right_fist(results, now=0.0)
-        self.assertFalse(t.update_right_fist(results, now=1.5))
-
-    def test_right_fist_found_next_to_other_hand(self):
-        t = tracker()
-        results = labelled((LEFT_PALM, "Left"), (fist(RIGHT_PALM), "Right"))
-        t.update_right_fist(results, now=0.0)
-        self.assertTrue(t.update_right_fist(results, now=1.0))
-
-    def test_opening_the_hand_resets_the_timer(self):
-        t = tracker()
-        closed = labelled((fist(RIGHT_PALM), "Right"))
-        opened = labelled((RIGHT_PALM, "Right"))
-        t.update_right_fist(closed, now=0.0)
-        t.update_right_fist(opened, now=0.8)
-        self.assertFalse(t.update_right_fist(closed, now=1.2))
-        self.assertTrue(t.update_right_fist(closed, now=2.2))
-
-    def test_no_handedness_means_no_fire(self):
-        t = tracker()
-        results = Results([fist(RIGHT_PALM)])
-        t.update_right_fist(results, now=0.0)
-        self.assertFalse(t.update_right_fist(results, now=2.0))
-
-    def test_reset_gestures_restarts_timers(self):
-        t = tracker()
-        closed = labelled((fist(RIGHT_PALM), "Right"))
-        t.update_right_fist(closed, now=0.0)
-        t.reset_gestures()
-        self.assertFalse(t.update_right_fist(closed, now=1.0))
-        self.assertTrue(t.update_right_fist(closed, now=2.0))
-
-
 def pointing(hand):
     """A fist with the index finger still open."""
     closed = fist(hand)
@@ -233,6 +171,114 @@ class TestPointing(unittest.TestCase):
         self.assertTrue(t.update_pointing(point, now=0.3))
         self.assertFalse(t.update_pointing(palm, now=0.4))
         self.assertFalse(t.update_pointing(point, now=1.0))
+
+
+FRAME = (720, 1280, 3)
+
+
+def thumb_hand(thumb_tip=(600, 200), dx=0):
+    """A sideways fist (in pixels) with the thumb tip at the given place."""
+    points = [
+        (500, 420),                              # Wrist
+        (540, 370), (570, 330), (585, 265), thumb_tip,
+        (660, 350), (690, 350), (650, 370), (620, 370),   # Index, curled
+        (665, 385), (695, 385), (650, 400), (620, 400),
+        (660, 420), (690, 420), (645, 430), (615, 430),
+        (650, 450), (675, 455), (640, 460), (610, 460),
+    ]
+    return [FakeLandmark((x + dx) / 1280, y / 720) for x, y in points]
+
+
+THUMB_UP = thumb_hand()
+TUCKED = thumb_hand((640, 340))                  # Thumb resting on the fist
+UP, DOWN = Results([THUMB_UP]), Results([TUCKED])
+
+
+class TestThumbUpShape(unittest.TestCase):
+
+    def test_thumb_up_with_either_hand(self):
+        self.assertTrue(HandTracker.is_thumb_up(THUMB_UP, FRAME))
+        self.assertTrue(HandTracker.is_thumb_up(mirrored(THUMB_UP), FRAME))
+
+    def test_other_thumb_directions_dont_count(self):
+        self.assertFalse(HandTracker.is_thumb_up(TUCKED, FRAME))
+        self.assertFalse(HandTracker.is_thumb_up(thumb_hand((760, 320)), FRAME))
+        self.assertFalse(HandTracker.is_thumb_up(thumb_hand((570, 560)), FRAME))
+
+    def test_other_gestures_dont_count(self):
+        for hand in (RIGHT_PALM, fist(RIGHT_PALM), pointing(RIGHT_PALM),
+                     make_landmarks(pinch=True)):
+            self.assertFalse(HandTracker.is_thumb_up(hand, FRAME))
+
+    def test_found_on_the_second_hand(self):
+        self.assertTrue(HandTracker.shows_thumb_up(Results([RIGHT_PALM, THUMB_UP]), FRAME))
+        self.assertFalse(HandTracker.shows_thumb_up(Results([]), FRAME))
+
+
+class TestThumbUpHold(unittest.TestCase):
+
+    def test_fires_once_after_the_hold(self):
+        t = tracker()
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=0.0))
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=0.25))
+        self.assertTrue(t.update_thumb_up(UP, FRAME, now=0.5))
+        for now in (0.75, 1.0, 1.25):
+            self.assertFalse(t.update_thumb_up(UP, FRAME, now=now))
+
+    def test_glitch_is_forgiven(self):
+        t = tracker()
+        t.update_thumb_up(UP, FRAME, now=0.0)
+        t.update_thumb_up(UP, FRAME, now=0.25)
+        self.assertFalse(t.update_thumb_up(DOWN, FRAME, now=0.35))
+        self.assertTrue(t.update_thumb_up(UP, FRAME, now=0.5))
+        # A glitch after it fired doesn't fire it again
+        t.update_thumb_up(DOWN, FRAME, now=0.6)
+        for now in (0.7, 0.95, 1.2, 1.45):
+            self.assertFalse(t.update_thumb_up(UP, FRAME, now=now))
+
+    def test_rearms_after_the_thumb_goes_down(self):
+        t = tracker()
+        for now in (0.0, 0.25):
+            t.update_thumb_up(UP, FRAME, now=now)
+        self.assertTrue(t.update_thumb_up(UP, FRAME, now=0.5))
+        self.assertFalse(t.update_thumb_up(DOWN, FRAME, now=1.0))
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=1.1))
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=1.35))
+        self.assertTrue(t.update_thumb_up(UP, FRAME, now=1.6))
+
+    def test_reset_gestures_restarts_the_hold(self):
+        t = tracker()
+        t.update_thumb_up(UP, FRAME, now=0.0)
+        t.update_thumb_up(UP, FRAME, now=0.25)
+        t.reset_gestures()
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=0.5))
+        self.assertFalse(t.update_thumb_up(UP, FRAME, now=0.75))
+        self.assertTrue(t.update_thumb_up(UP, FRAME, now=1.0))
+
+
+class TestThumbUpAction(unittest.TestCase):
+
+    def setUp(self):
+        self.kb = VirtualKeyboard()
+        self.kb.set_keyboard_visible(True)
+
+    def test_closes_the_settings_first_then_the_keyboard(self):
+        self.kb.open_modal(self.kb.settings_modal)
+        self.kb.confirm_or_hide()
+        self.assertIsNone(self.kb.active_modal)
+        self.assertTrue(self.kb.keyboard_visible)
+        self.kb.confirm_or_hide()
+        self.assertFalse(self.kb.keyboard_visible)
+
+    def test_confirms_the_quit_modal(self):
+        self.kb.open_modal(self.kb.quit_modal)
+        self.kb.confirm_or_hide()
+        self.assertTrue(self.kb.quit_requested)
+        self.assertTrue(self.kb.keyboard_visible)
+
+    def test_enter_never_hides_the_keyboard(self):
+        self.kb.close_settings()
+        self.assertTrue(self.kb.keyboard_visible)
 
 
 if __name__ == "__main__":
