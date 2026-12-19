@@ -110,6 +110,7 @@ uv run python -m unittest discover -s tests
 | [Web app](docs/browser-deployment-options.md) | Why the web app runs in the browser |
 | [Distance estimation](docs/distance-estimation.md) | The "Move closer / Move back" hints |
 | [PRESS mode plan](docs/press-mode-plan.md) | A planned mode: tapping in the air |
+| [Contributions](CONTRIBUTION.md) | Who built what |
 
 ## 🩺 Troubleshooting
 
@@ -124,13 +125,3 @@ uv run python -m unittest discover -s tests
   and avoid busy backgrounds.
 - **Pinches are missed, or fire too easily:** change `DEFAULT_PINCH_RATIO` in
   `src/shared/hand_tracker.py`. A higher value makes pinching easier.
-
-## ⚠️ Known limitations
-
-- There is no calibration for different hands and cameras yet, and the gestures
-  haven't been tested widely.
-- The distance hint is an estimate based on palm size, not centimeters.
-- The text box shows two lines, and you can't point at older lines above them.
-- The cursor position in Arabic text is approximate.
-
-See [TODO.md](TODO.md) for planned work.
