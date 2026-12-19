@@ -248,6 +248,9 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
         frame.shape
     )
 
+    # Pointing with only the index finger moves the text caret
+    keyboard.follow_finger(tracker.update_pointing(results))
+
     pinch_ratio = tracker.get_pinch_ratio(results, frame.shape)
     pinch_threshold = tracker.DEFAULT_PINCH_RATIO
     # Pinch is already hand-size-relative (thumb-index / hand size), so we do

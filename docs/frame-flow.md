@@ -43,7 +43,8 @@ flowchart TD
     B --> C["Update the warnings<br/>no hand, low lighting"]
     C --> D["Find the index fingertip<br/>in pixels"]
     D --> E["Find the key under the fingertip"]
-    E --> F["Measure the pinch, the distance<br/>and, in DEPTH mode, the depth"]
+    E --> P["Only the index finger open, over the text box?<br/>Move the text cursor to it"]
+    P --> F["Measure the pinch, the distance<br/>and, in DEPTH mode, the depth"]
     F --> G{"Is the key pressed?<br/>depends on the mode"}
     G -->|Yes| H["Do the key's action<br/>type a letter, delete, open settings"]
     G -->|No| I["Change nothing"]

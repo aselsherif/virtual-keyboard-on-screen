@@ -23,7 +23,7 @@ class VirtualKeyboard:
     COPY = "COPY"
     SETTINGS = "SETTINGS"
     KEYBOARD = "KEYBOARD"  # Show/hide the keyboard
-    TEXT_BOX = "TEXT_BOX"  # The text area: pressing it places the caret
+    TEXT_BOX = "TEXT_BOX"  # The text area: pressing it shows the keyboard
 
     # Text shown on keys whose label differs from their name
     DISPLAY_LABELS = {
@@ -73,9 +73,12 @@ class VirtualKeyboard:
         # None means "at the end", so it follows newly typed text
         self.cursor = None
         # Last finger position and frame size seen by get_hovered_key,
-        # used to place the caret where the text box was pressed
+        # used to move the caret to the finger
         self.last_finger_position = None
         self.last_frame_shape = None
+        # While the caret follows the finger: the first visible text line,
+        # kept still so the text doesn't scroll under the finger
+        self.follow_first_line = None
         # Text box look (shared by drawing and caret placement)
         self.text_font = cv2.FONT_HERSHEY_SIMPLEX
         self.text_scale = 0.8
@@ -197,8 +200,7 @@ class VirtualKeyboard:
 
         start_x, start_y = self.get_origin(frame_shape)
 
-        # The text box is pressable: it places the caret (and shows a
-        # hidden keyboard)
+        # The text box is pressable: it shows a hidden keyboard
         keys = [self.get_text_box_key(width)]
         if self.keyboard_visible:
             keys.extend(self.get_layout_keys(start_x, start_y))
@@ -725,7 +727,6 @@ class VirtualKeyboard:
                 self.set_keyboard_visible(not self.keyboard_visible)
 
             case self.TEXT_BOX:
-                self.place_cursor_at_finger()
                 self.set_keyboard_visible(True)
 
             case self.NUMPAD:
@@ -779,16 +780,30 @@ class VirtualKeyboard:
         if self.cursor is not None:
             self.cursor = index - 1
 
-    def place_cursor_at_finger(self):
-        """Move the caret to where the finger pressed the text box."""
-        if self.last_finger_position is None or self.last_frame_shape is None:
+    def follow_finger(self, pointing):
+        """Move the caret to the finger while it points at the text box.
+
+        Called every frame. ``pointing`` means only the index finger is open
+        (HandTracker.update_pointing). Otherwise the caret stays put.
+        """
+        index = None
+        if (
+            pointing
+            and self.active_modal is None
+            and self.last_finger_position is not None
+        ):
+            index = self.cursor_index_at(
+                self.last_finger_position, self.last_frame_shape[1]
+            )
+
+        if index is None:
+            self.follow_first_line = None
             return
-        index = self.cursor_index_at(
-            self.last_finger_position, self.last_frame_shape[1]
-        )
-        if index is not None:
-            # At the very end: follow new text again
-            self.cursor = None if index >= len(self.typed_text) else index
+
+        if self.follow_first_line is None:
+            self.follow_first_line = self.get_text_view(self.last_frame_shape[1])[2]
+        # At the very end: follow new text again
+        self.cursor = None if index >= len(self.typed_text) else index
 
     def clear_all(self):
         self.typed_text = ""
@@ -1231,7 +1246,10 @@ class VirtualKeyboard:
         )
         max_lines = max(1, (bottom - top - 10) // self.text_line_height)
         first = max(0, len(layout) - max_lines)
-        first = min(first, self.line_of_index(layout, self.get_cursor_index()))
+        if self.follow_first_line is not None:
+            first = min(self.follow_first_line, len(layout) - 1)
+        else:
+            first = min(first, self.line_of_index(layout, self.get_cursor_index()))
         return rect, layout, first, max_lines
 
     @staticmethod
@@ -1312,19 +1330,14 @@ class VirtualKeyboard:
         if self.active_modal is not None:
             return
 
-        # Where a press would put the caret (faint), while pointing at the box
-        if self.last_finger_position is not None:
-            target = self.cursor_index_at(self.last_finger_position, width)
-            if target is not None and target != self.get_cursor_index():
-                self.draw_caret(frame, target, layout, first, max_lines,
-                                (left, top, right), (150, 150, 150), pin=False)
-
-        # The caret (blinks), with a small pin below it
-        if int(time.monotonic() * 2) % 2 == 0:
+        # The caret, with a small pin below it. It blinks, except while it
+        # follows the finger.
+        following = self.follow_first_line is not None
+        if following or int(time.monotonic() * 2) % 2 == 0:
             self.draw_caret(frame, self.get_cursor_index(), layout, first,
-                            max_lines, (left, top, right), (255, 0, 0), pin=True)
+                            max_lines, (left, top, right), (255, 0, 0))
 
-    def draw_caret(self, frame, index, layout, first, max_lines, box, color, pin):
+    def draw_caret(self, frame, index, layout, first, max_lines, box, color):
         left, top, right = box
         line_number = self.line_of_index(layout, index)
         row = line_number - first
@@ -1335,8 +1348,7 @@ class VirtualKeyboard:
         line_top = top + 6 + row * self.text_line_height
         line_bottom = line_top + self.text_line_height - 4
         cv2.line(frame, (x, line_top), (x, line_bottom), color, 2)
-        if pin:
-            cv2.circle(frame, (x, line_bottom + 3), 4, color, cv2.FILLED)
+        cv2.circle(frame, (x, line_bottom + 3), 4, color, cv2.FILLED)
 
     @staticmethod
     def first_letter_index(text):

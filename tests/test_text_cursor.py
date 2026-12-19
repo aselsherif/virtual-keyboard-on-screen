@@ -82,31 +82,62 @@ class TestCaretPlacement(unittest.TestCase):
         line = self.kb.typed_text
         return self.kb.text_x(line, chars, self.box["x"], self.box["x"] + self.box["width"])
 
-    def press_box_at(self, x, y):
+    def point_at(self, x, y, pointing=True):
         self.kb.get_hovered_key((x, y), FRAME)
-        self.kb.press(self.box)
+        self.kb.follow_finger(pointing)
 
-    def test_pressing_text_box_places_caret_between_letters(self):
+    def test_caret_follows_the_pointing_finger(self):
+        for chars in (2, 7, 4):
+            self.point_at(self.x_after(chars), self.first_row_y)
+            self.assertEqual(self.kb.get_cursor_index(), chars)
+
+    def test_caret_stays_when_the_hand_opens_or_leaves_the_box(self):
+        self.point_at(self.x_after(4), self.first_row_y)
+        self.point_at(self.x_after(8), self.first_row_y, pointing=False)
+        self.assertEqual(self.kb.get_cursor_index(), 4)
+        self.point_at(self.x_after(8), 400)
+        self.assertEqual(self.kb.get_cursor_index(), 4)
+        self.kb.get_hovered_key(None, FRAME)
+        self.kb.follow_finger(True)
+        self.assertEqual(self.kb.get_cursor_index(), 4)
+
+    def test_caret_does_not_move_behind_a_modal(self):
+        self.kb.open_modal(self.kb.settings_modal)
+        self.point_at(self.x_after(4), self.first_row_y)
+        self.assertEqual(self.kb.get_cursor_index(), len("hello world"))
+
+    def test_text_does_not_scroll_under_the_finger(self):
+        self.kb.typed_text = "one\ntwo\nthree\nfour\nfive"
+        self.kb.cursor = 1  # Scrolled up to the first lines
+        second_row_y = self.first_row_y + self.kb.text_line_height
+        for _ in range(5):
+            self.point_at(self.box["x"] + 2, second_row_y)
+            self.assertEqual(self.kb.get_cursor_index(), 4)  # Start of "two"
+
+    def test_pointing_places_caret_between_letters(self):
         x = (self.x_after(5) + self.x_after(6)) // 2 - 1  # just left of mid-space
-        self.press_box_at(x, self.first_row_y)
+        self.point_at(x, self.first_row_y)
         self.assertEqual(self.kb.get_cursor_index(), 5)
         type_text(self.kb, ",")
         self.assertEqual(self.kb.typed_text, "hello, world")
 
-    def test_pressing_left_edge_puts_caret_at_start(self):
-        self.press_box_at(self.box["x"] + 2, self.first_row_y)
+    def test_pointing_at_left_edge_puts_caret_at_start(self):
+        self.point_at(self.box["x"] + 2, self.first_row_y)
         self.assertEqual(self.kb.get_cursor_index(), 0)
 
-    def test_pressing_past_the_end_follows_new_text_again(self):
+    def test_pointing_past_the_end_follows_new_text_again(self):
         self.kb.cursor = 2
-        self.press_box_at(self.box["x"] + self.box["width"] - 5, self.first_row_y)
+        self.point_at(self.box["x"] + self.box["width"] - 5, self.first_row_y)
         self.assertIsNone(self.kb.cursor)
         self.assertEqual(self.kb.get_cursor_index(), len(self.kb.typed_text))
 
-    def test_pressing_text_box_also_shows_keyboard(self):
+    def test_pressing_text_box_shows_keyboard_but_keeps_caret(self):
         self.assertFalse(self.kb.keyboard_visible)
-        self.press_box_at(self.box["x"] + 5, self.first_row_y)
+        self.kb.cursor = 7
+        self.kb.get_hovered_key((self.box["x"] + 5, self.first_row_y), FRAME)
+        self.kb.press(self.box)
         self.assertTrue(self.kb.keyboard_visible)
+        self.assertEqual(self.kb.get_cursor_index(), 7)
 
 
 class TestTextLayoutIndices(unittest.TestCase):

@@ -197,5 +197,43 @@ class TestRightFist(unittest.TestCase):
         self.assertTrue(t.update_right_fist(closed, now=2.0))
 
 
+def pointing(hand):
+    """A fist with the index finger still open."""
+    closed = fist(hand)
+    closed[8] = hand[8]
+    return closed
+
+
+class TestPointing(unittest.TestCase):
+
+    def test_shape(self):
+        self.assertTrue(HandTracker.is_pointing(pointing(RIGHT_PALM)))
+        self.assertTrue(HandTracker.is_pointing(pointing(LEFT_PALM)))
+        self.assertFalse(HandTracker.is_pointing(RIGHT_PALM))
+        self.assertFalse(HandTracker.is_pointing(fist(RIGHT_PALM)))
+
+    def test_two_open_fingers_dont_count(self):
+        hand = pointing(RIGHT_PALM)
+        hand[12] = RIGHT_PALM[12]
+        self.assertFalse(HandTracker.is_pointing(hand))
+
+    def test_stays_true_after_a_short_hold(self):
+        t = tracker()
+        results = Results([pointing(RIGHT_PALM)])
+        self.assertFalse(t.update_pointing(results, now=0.0))
+        self.assertTrue(t.update_pointing(results, now=0.2))
+        self.assertTrue(t.update_pointing(results, now=0.3))
+
+    def test_glitch_is_forgiven_but_a_real_stop_is_not(self):
+        t = tracker()
+        point, palm = Results([pointing(RIGHT_PALM)]), Results([RIGHT_PALM])
+        t.update_pointing(point, now=0.0)
+        self.assertTrue(t.update_pointing(point, now=0.2))
+        self.assertFalse(t.update_pointing(palm, now=0.25))
+        self.assertTrue(t.update_pointing(point, now=0.3))
+        self.assertFalse(t.update_pointing(palm, now=0.4))
+        self.assertFalse(t.update_pointing(point, now=1.0))
+
+
 if __name__ == "__main__":
     unittest.main()
