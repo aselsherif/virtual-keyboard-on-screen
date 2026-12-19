@@ -19,8 +19,9 @@ class HandTracker:
 
     # Relative distance estimate (not centimeters). Uses apparent palm width
     # (landmarks 5=index knuckle, 17=pinky knuckle) in pixels.
-    # Reference is a typical palm width at a comfortable arm's-length distance
-    # on a 1280-wide frame; calibrate per user/camera for better hints.
+    # Reference is a typical palm width about 57 cm from the camera on a
+    # 1280-wide frame; calibrate per user/camera for better hints. Checked
+    # against published hand sizes: see docs/distance-estimation.md.
     REFERENCE_PALM_WIDTH_PX = 120.0
     # Second measurement: palm length (landmarks 0=wrist, 9=middle knuckle)
     # at that same distance. Turning the hand sideways shrinks the width but

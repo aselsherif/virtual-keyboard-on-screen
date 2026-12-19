@@ -130,8 +130,10 @@ length (point 0 to point 9).
 distance ratio = the larger of (palm width / 120 px) and (palm length / 175 px)
 ```
 
-120 px and 175 px are typical sizes at a comfortable distance. Turning the hand
-makes one of them look smaller, so the app trusts the larger result.
+120 px and 175 px are typical sizes about 57 cm from the camera
+([how they were checked](distance-estimation.md#where-120-px-and-175-px-come-from)).
+Turning the hand makes one of them look smaller, so the app trusts the larger
+result.
 
 | Ratio | Message |
 |---|---|
