@@ -1,13 +1,9 @@
 """Run the keyboard on hand landmarks detected in the browser.
 
-In both browser prototypes, MediaPipe's JavaScript build finds the hands in
-the user's browser. This module takes those landmarks and runs them through
-the same Python code as the desktop app (``process_frame``):
-
-- Option 1 (web/option1-pyodide): this module runs in the browser too,
-  inside Pyodide.
-- Option 2 (web/option2-websocket): this module runs on the server, and the
-  landmarks arrive over a WebSocket (web_server.py).
+In the web app, MediaPipe's JavaScript build finds the hands, and this
+module runs in the same browser tab, inside Pyodide (see web/app.js). It
+takes the landmarks and runs them through the same Python code as the
+desktop app (``process_frame``).
 
 The landmarks JavaScript sends are plain data, one dict per hand::
 
@@ -18,20 +14,11 @@ detected on the *unmirrored* camera image.
 
 import json
 
-# Imported here, not on first use: Streamlit drops changed modules from
-# sys.modules when the app's files change, and a late import would then
-# patch fresh copies of keyboard/pipeline while frames still run through
-# the ones already loaded (and nothing would be recorded).
 from draw_recorder import DrawRecorder
 from hand_tracker import HandTracker
 from keyboard import VirtualKeyboard
 from performance import PerformanceTracker
 from pipeline import FrameStatusTracker, process_frame
-
-# The keyboard is laid out in pixels for a 1280 px wide frame
-FRAME_WIDTH = 1280
-
-ACTIONS = ("toggle_keyboard", "toggle_mode", "toggle_language", "copy", "clear", "settings")
 
 
 class Landmark:
@@ -147,7 +134,7 @@ class BrowserSession:
         return self._recorder.record(self._run, width, height, brightness)
 
     def action(self, name):
-        """Buttons on the page (the desktop app's laptop shortcuts)."""
+        """Buttons and hotkeys on the page (the desktop app's shortcuts)."""
         keyboard = self.keyboard
         if name == "toggle_keyboard":
             keyboard.set_keyboard_visible(not keyboard.keyboard_visible)
@@ -162,6 +149,8 @@ class BrowserSession:
         elif name == "settings":
             if keyboard.active_modal is None:
                 keyboard.open_modal(keyboard.settings_modal)
+        elif name == "close_settings":
+            keyboard.close_settings()
         else:
             raise ValueError(f"Unknown action: {name}")
 
@@ -174,6 +163,7 @@ class BrowserSession:
             "text": keyboard.typed_text,
             "mode": keyboard.mode,
             "language": keyboard.language,
+            "settings_open": keyboard.active_modal is keyboard.settings_modal,
             "fps": self.metrics.fps,
             "processing_ms": self.metrics.smoothed_processing_ms,
             "clipboard": clipboard,

@@ -1,5 +1,4 @@
-// Camera + MediaPipe Hand Landmarker (JavaScript build), shared by both
-// browser prototypes. Detection runs on the user's GPU (WebGL), falling
+// Camera + MediaPipe Hand Landmarker (JavaScript build). Detection runs on the user's GPU (WebGL), falling
 // back to the CPU (WASM) if the GPU delegate can't start.
 
 import {
@@ -59,29 +58,10 @@ export async function startCamera(video) {
   await video.play();
 }
 
-// A moving test image instead of the webcam, for machines or embedded
-// browsers without a camera. No hands in it, but it runs the whole loop.
-export async function startTestPattern(video) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1280;
-  canvas.height = 720;
-  const ctx = canvas.getContext("2d");
-  const draw = (time) => {
-    const shift = (time / 20) % 1280;
-    const gradient = ctx.createLinearGradient(shift - 1280, 0, shift + 1280, 720);
-    gradient.addColorStop(0, "#5a6b7d");
-    gradient.addColorStop(0.5, "#a7b4c2");
-    gradient.addColorStop(1, "#5a6b7d");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, 1280, 720);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "600 40px system-ui, sans-serif";
-    ctx.fillText("Test pattern (no camera)", 60, 660);
-    requestAnimationFrame(draw);
-  };
-  requestAnimationFrame(draw);
-  video.srcObject = canvas.captureStream(30);
-  await video.play();
+// Turns the camera off (and its light)
+export function stopCamera(video) {
+  for (const track of video.srcObject?.getTracks() ?? []) track.stop();
+  video.srcObject = null;
 }
 
 // Scale the camera to 1280 px wide, keeping its aspect ratio
@@ -129,6 +109,10 @@ export class Smoothed {
     const value = this.values[name];
     return value == null ? "–" : value.toFixed(digits);
   }
+
+  reset() {
+    this.values = {};
+  }
 }
 
 // Counts frames per second over the last second
@@ -140,6 +124,10 @@ export class RateCounter {
   tick(now = performance.now()) {
     this.times.push(now);
     while (this.times.length && now - this.times[0] > 1000) this.times.shift();
+  }
+
+  reset() {
+    this.times = [];
   }
 
   get rate() {

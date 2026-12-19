@@ -78,6 +78,13 @@ class BrowserSessionTest(unittest.TestCase):
         self.assertEqual(session.state()["clipboard"], "hello")
         self.assertIsNone(session.state()["clipboard"])
 
+    def test_settings_shortcuts(self):
+        session = BrowserSession(log_file=None)
+        session.action("settings")
+        self.assertTrue(session.state()["settings_open"])
+        session.action("close_settings")
+        self.assertFalse(session.state()["settings_open"])
+
     def test_unknown_action(self):
         with self.assertRaises(ValueError):
             BrowserSession(log_file=None).action("rm -rf")

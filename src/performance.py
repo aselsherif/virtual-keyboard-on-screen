@@ -1,6 +1,6 @@
 """Lightweight FPS and per-frame processing-time metrics.
 
-The desktop and Streamlit apps both call ``pipeline.process_frame``. This
+The desktop and web apps both call ``pipeline.process_frame``. This
 module keeps the metric state and periodic logging separate from that pipeline
 so the calculations can be tested without a webcam.
 """

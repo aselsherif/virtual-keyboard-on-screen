@@ -4,7 +4,7 @@ __pycache__/
 .DS_Store
 
 
-# Streamlit secrets (TURN credentials)
+# Streamlit secrets
 .streamlit/secrets.toml
 
 # Claude Code local settings (e.g. launch.json for the browser preview)
