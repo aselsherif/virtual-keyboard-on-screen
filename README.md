@@ -340,6 +340,9 @@ appeared from being typed by accident.
 
 ## 📁 Project structure
 
+New to the code? Start with [docs/architecture.md](docs/architecture.md), then
+[docs/frame-flow.md](docs/frame-flow.md) and [docs/metrics.md](docs/metrics.md).
+
 ```
 virtual-keyboard/
 ├── app.py                     # Entry point for both the desktop and the web app
@@ -367,6 +370,9 @@ virtual-keyboard/
 │       └── clipboard.py       # Cross-platform clipboard helper (stdlib)
 ├── tests/                     # Unit tests (run without a webcam)
 ├── docs/
+│   ├── architecture.md        # The parts of the app and how data flows
+│   ├── frame-flow.md          # What happens to each frame, with flowcharts
+│   ├── metrics.md             # How each on-screen number is calculated
 │   ├── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
 │   ├── distance-estimation.md # Relative palm-size distance hints and tuning
 │   └── browser-deployment-options.md # How the web app works, and why
