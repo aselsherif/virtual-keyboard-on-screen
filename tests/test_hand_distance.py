@@ -42,11 +42,12 @@ def make_hand_for_distance(palm_scale=1.0):
 def make_distance_tracker(**overrides):
     tracker = HandTracker.__new__(HandTracker)
     tracker.reference_palm_width_px = 120.0
+    tracker.reference_palm_length_px = 175.0
     tracker.min_palm_width_ratio = 0.65
     tracker.max_palm_width_ratio = 1.45
     tracker.distance_smoothing_alpha = 1.0  # deterministic by default
     tracker.distance_hysteresis_ratio = 0.08
-    tracker._smoothed_palm_width = None
+    tracker._smoothed_distance_ratio = None
     tracker._distance_state = "ok"
     for key, value in overrides.items():
         setattr(tracker, key, value)
@@ -111,7 +112,7 @@ def test_relative_distance_estimates_for_different_palm_sizes():
 
     close_status = tracker.get_distance_status(close_results, (1000, 1000, 3))
     # Reset smoothing/state for an independent far measurement.
-    tracker._smoothed_palm_width = None
+    tracker._smoothed_distance_ratio = None
     tracker._distance_state = "ok"
     far_status = tracker.get_distance_status(far_results, (1000, 1000, 3))
 
@@ -127,13 +128,13 @@ def test_distance_warning_selection_and_no_warning_without_hand():
     far_status = tracker.get_distance_status(far, (1000, 1000, 3))
     assert far_status["warning"] == "Move closer"
 
-    tracker._smoothed_palm_width = None
+    tracker._smoothed_distance_ratio = None
     tracker._distance_state = "ok"
     close = FakeResults(make_hand_for_distance(palm_scale=1.0))  # width 200px => ratio 2.0
     close_status = tracker.get_distance_status(close, (1000, 1000, 3))
     assert close_status["warning"] == "Move back"
 
-    tracker._smoothed_palm_width = None
+    tracker._smoothed_distance_ratio = None
     tracker._distance_state = "ok"
     ok = FakeResults(make_hand_for_distance(palm_scale=0.5))  # 100px => ratio 1.0
     ok_status = tracker.get_distance_status(ok, (1000, 1000, 3))
@@ -142,6 +143,7 @@ def test_distance_warning_selection_and_no_warning_without_hand():
     no_hand = tracker.get_distance_status(FakeResults(None), (1000, 1000, 3))
     assert no_hand["warning"] is None
     assert no_hand["palm_width"] is None
+    assert no_hand["palm_length"] is None
 
 
 def test_smoothing_reduces_jitter():
@@ -153,9 +155,9 @@ def test_smoothing_reduces_jitter():
     jump = FakeResults(make_hand_for_distance(palm_scale=1.0))  # 200px
     second = tracker.get_distance_status(jump, (1000, 1000, 3))
 
-    assert first["smoothed_palm_width"] == 100.0
-    # Smoothed should move toward 200 but not equal it immediately.
-    assert 100.0 < second["smoothed_palm_width"] < 200.0
+    assert first["distance_ratio"] == 1.0
+    # Smoothed should move toward 2.0 but not equal it immediately.
+    assert 1.0 < second["distance_ratio"] < 2.0
 
 
 def test_hysteresis_prevents_warning_flicker():
@@ -178,3 +180,47 @@ def test_hysteresis_prevents_warning_flicker():
     # Move clearly past hysteresis margin.
     recovered = FakeResults(make_hand_for_distance(palm_scale=0.38))  # 76px => 0.76
     assert tracker.get_distance_status(recovered, (1000, 1000, 3))["warning"] is None
+
+
+def make_palm(width_px, length_px):
+    """A hand with the given 5-17 width and 0-9 length on a 1000x1000 frame."""
+    landmarks = [FakeLandmark(0.5, 0.5) for _ in range(21)]
+    landmarks[0] = FakeLandmark(0.5, 0.5 + length_px / 1000)
+    landmarks[17] = FakeLandmark(0.5 + width_px / 1000, 0.5)
+    return FakeResults(landmarks)
+
+
+def distance_status(width_px, length_px):
+    return make_distance_tracker().get_distance_status(
+        make_palm(width_px, length_px), (1000, 1000, 3)
+    )
+
+
+def test_palm_length_uses_landmarks_0_and_9():
+    landmarks = [FakeLandmark(0.0, 0.0) for _ in range(21)]
+    landmarks[0] = FakeLandmark(0.2, 0.3)
+    landmarks[9] = FakeLandmark(0.5, 0.7)
+    expected = math.hypot(0.3 * 1280, 0.4 * 720)
+    actual = make_distance_tracker().get_palm_length(FakeResults(landmarks), FRAME_16_9)
+    assert math.isclose(actual, expected)
+
+
+def test_turned_or_tilted_hand_is_not_too_far():
+    # Sideways: the width shrinks. Tilted: the length shrinks.
+    for size in ((50, 175), (120, 60)):
+        status = distance_status(*size)
+        assert math.isclose(status["distance_ratio"], 1.0)
+        assert status["warning"] is None
+
+
+def test_too_far_needs_both_and_too_close_needs_one():
+    assert distance_status(60, 87.5)["warning"] == "Move closer"
+    assert distance_status(50, 300)["warning"] == "Move back"
+    assert distance_status(200, 60)["warning"] == "Move back"
+
+
+def test_one_unusable_measurement_falls_back_to_the_other():
+    status = distance_status(0, 175)
+    assert status["palm_width"] is None
+    assert math.isclose(status["distance_ratio"], 1.0)
+    assert math.isclose(distance_status(120, 0)["distance_ratio"], 1.0)
