@@ -123,13 +123,15 @@ out, so a pinch works the same near and far.
 ### Distance from the camera
 
 **Is the hand too near or too far?** A hand looks smaller when it is far away,
-so the app uses the width of the palm (point 5 to point 17).
+so the app uses two sizes: the width of the palm (point 5 to point 17) and its
+length (point 0 to point 9).
 
 ```
-distance ratio = palm width / 120 px
+distance ratio = the larger of (palm width / 120 px) and (palm length / 175 px)
 ```
 
-120 px is a typical palm width at a comfortable distance.
+120 px and 175 px are typical sizes at a comfortable distance. Turning the hand
+makes one of them look smaller, so the app trusts the larger result.
 
 | Ratio | Message |
 |---|---|
@@ -137,10 +139,11 @@ distance ratio = palm width / 120 px
 | 0.65 to 1.45 | No message |
 | Above 1.45 | Move back |
 
-Example: the palm is 70 px wide. `70 / 120 = 0.58`, so the app says *Move
-closer*.
+Example: the palm is 70 px wide and 100 px long. `70 / 120 = 0.58` and
+`100 / 175 = 0.57`, so the app says *Move closer*. If it were 70 px wide but
+175 px long, the hand is only turned sideways, and there is no message.
 
-The palm width is smoothed (25% new, 75% old). To stop the message from
+The ratio is smoothed (25% new, 75% old). To stop the message from
 blinking at the limit, it only goes away once you are a little past it: at 0.73
 for *Move closer*, and at 1.37 for *Move back*.
 
