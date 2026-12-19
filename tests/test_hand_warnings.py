@@ -32,9 +32,9 @@ except Exception:
     cv2_stub.cvtColor = cvt
     sys.modules["cv2"] = cv2_stub
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pipeline import FrameStatusTracker, frame_brightness
+from src.shared.pipeline import FrameStatusTracker, frame_brightness
 
 
 class TestHandWarnings(unittest.TestCase):

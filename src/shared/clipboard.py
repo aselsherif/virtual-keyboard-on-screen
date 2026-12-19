@@ -1,10 +1,7 @@
 """Small clipboard helper using only the Python standard library.
 
-The virtual keyboard runs as a desktop app (local machine) and as a Streamlit
-app. For the desktop app this copies to the OS clipboard. For a remote
-Streamlit deployment, server-side clipboard access is not the user's browser
-clipboard; the web UI also exposes the typed text via Streamlit's copyable code
-block / sidebar control.
+Used by the desktop app to copy to the OS clipboard. The web app copies to the
+browser's clipboard instead (see BrowserKeyboard in browser_runtime.py).
 """
 
 from __future__ import annotations

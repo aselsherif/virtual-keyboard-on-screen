@@ -6,7 +6,7 @@ different people and distances. The pinch value shown in the app is
 
 ## Steps
 
-1. Start the app (`python src/main.py`) or the web version and confirm the overlay shows `Pinch: ... / 0.17`.
+1. Start the app (`python app.py`) or the web version and confirm the overlay shows `Pinch: ... / 0.17`.
 2. For each person, stand at a comfortable distance (about arm's length) and note the hand size/distance context.
 3. Hold an open hand over the keyboard for a few seconds and record the typical open-hand pinch ratio shown.
 4. Pinch thumb and index finger (as if pressing a key) and record the typical pinching ratio shown.

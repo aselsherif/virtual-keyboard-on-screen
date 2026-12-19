@@ -5,7 +5,7 @@ from pathlib import Path
 
 # Resolved from this file, so the app works from any working directory
 DEFAULT_MODEL_PATH = (
-    Path(__file__).resolve().parent.parent / "models" / "hand_landmarker.task"
+    Path(__file__).resolve().parents[2] / "models" / "hand_landmarker.task"
 )
 
 
@@ -48,6 +48,10 @@ class HandTracker:
     # the tip is no farther from the wrist than this times the PIP joint.
     FINGER_CURLED_RATIO = 1.0
     FIST_HOLD_SECONDS = 1.0
+    # Pointing with only the index finger (moves the text caret): how long
+    # to hold it before it counts, and how long a lost shape is forgiven.
+    POINT_HOLD_SECONDS = 0.2
+    POINT_GRACE_SECONDS = 0.3
 
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
@@ -77,13 +81,6 @@ class HandTracker:
         distance_smoothing_alpha=DISTANCE_SMOOTHING_ALPHA,
         distance_hysteresis_ratio=DISTANCE_HYSTERESIS_RATIO,
     ):
-        # Import MediaPipe lazily so pure-math helpers (hand size / pinch
-        # ratio) and depth logic can be tested without the mediapipe runtime.
-        import mediapipe as mp
-
-        self._mp = mp
-        self.base_options = mp.tasks.BaseOptions
-        self.vision = mp.tasks.vision
         self.MARK_PINCH = mark_pinch
 
         # Distance-estimate configuration (relative, not centimeters).
@@ -97,21 +94,13 @@ class HandTracker:
         self._smoothed_palm_width = None
         self._distance_state = "ok"  # one of: ok, too_far, too_close
 
-        # Configure the hand landmarker
-        options = self.vision.HandLandmarkerOptions(
-            base_options=self.base_options(
-                model_asset_path=str(model_path)
-            ),
-            running_mode=self.vision.RunningMode.VIDEO,
-            num_hands=max_hands,
-            min_hand_detection_confidence=detection_confidence,
-            min_hand_presence_confidence=presence_confidence,
-            min_tracking_confidence=tracking_confidence
-        )
-
         # Initialize the pretrained model
-        self.landmarker = (
-            self.vision.HandLandmarker.create_from_options(options)
+        self.landmarker = self._create_landmarker(
+            model_path,
+            max_hands,
+            detection_confidence,
+            presence_confidence,
+            tracking_confidence,
         )
 
         # Depth press state (index fingertip landmark 8, relative z).
@@ -132,6 +121,40 @@ class HandTracker:
             "press_event": False,
             "state": "released",
         }
+
+    def _create_landmarker(
+        self,
+        model_path,
+        max_hands,
+        detection_confidence,
+        presence_confidence,
+        tracking_confidence,
+    ):
+        """Create the MediaPipe hand landmarker.
+
+        A subclass can return something else here: the browser versions
+        (browser_runtime.py) get the landmarks from MediaPipe's JavaScript
+        build instead, so they skip the Python runtime entirely.
+        """
+        # Import MediaPipe lazily so pure-math helpers (hand size / pinch
+        # ratio) and depth logic can be tested without the mediapipe runtime.
+        import mediapipe as mp
+
+        self._mp = mp
+        self.base_options = mp.tasks.BaseOptions
+        self.vision = mp.tasks.vision
+
+        options = self.vision.HandLandmarkerOptions(
+            base_options=self.base_options(
+                model_asset_path=str(model_path)
+            ),
+            running_mode=self.vision.RunningMode.VIDEO,
+            num_hands=max_hands,
+            min_hand_detection_confidence=detection_confidence,
+            min_hand_presence_confidence=presence_confidence,
+            min_tracking_confidence=tracking_confidence
+        )
+        return self.vision.HandLandmarker.create_from_options(options)
 
     def detect(self, frame, timestamp_ms):
         import cv2
@@ -227,6 +250,46 @@ class HandTracker:
             <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
             for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20))
         )
+
+    @classmethod
+    def is_pointing(cls, landmarks):
+        """Only the index finger is open; the thumb is ignored."""
+
+        wrist = landmarks[0]
+        index_open = (
+            cls._distance(wrist, landmarks[8])
+            >= cls.FINGER_EXTENDED_RATIO * cls._distance(wrist, landmarks[6])
+        )
+        return index_open and all(
+            cls._distance(wrist, landmarks[tip])
+            <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
+            for pip, tip in ((10, 12), (14, 16), (18, 20))
+        )
+
+    def update_pointing(self, results, now=None):
+        """True on every frame the typing hand points, once held briefly.
+
+        False as soon as the shape is lost, so opening the hand stops the
+        caret at once. A short loss (a tracking glitch) doesn't restart the
+        hold.
+        """
+        now = time.monotonic() if now is None else now
+        hands = results.hand_landmarks
+
+        if not hands or not self.is_pointing(hands[0]):
+            last = getattr(self, "_point_last", None)
+            if last is None or now - last > self.POINT_GRACE_SECONDS:
+                self._point_since = None
+            return False
+
+        last = getattr(self, "_point_last", None)
+        if (
+            getattr(self, "_point_since", None) is None
+            or now - last > self.POINT_GRACE_SECONDS
+        ):
+            self._point_since = now
+        self._point_last = now
+        return now - self._point_since >= self.POINT_HOLD_SECONDS
 
     @staticmethod
     def find_hand(results, label):

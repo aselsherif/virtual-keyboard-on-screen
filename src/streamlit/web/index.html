@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Virtual Keyboard</title>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <header>
+    <h1>Virtual Keyboard</h1>
+    <p>Hand tracking and the keyboard run in this tab. The video stays in
+      your browser.</p>
+  </header>
+
+  <main class="layout">
+    <div class="stage">
+      <canvas id="canvas" width="1280" height="720"></canvas>
+      <div class="overlay" id="overlay">
+        <div id="overlay-text" role="status">Starting…</div>
+        <button class="primary" id="start" hidden>Start Camera</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="primary" id="stream" disabled>Start Camera</button>
+      <span class="divider"></span>
+      <button data-action="toggle_keyboard">Show / hide keyboard</button>
+      <button data-action="toggle_mode">Toggle PINCH / DWELL / DEPTH (M)</button>
+      <button data-action="toggle_language">Toggle EN / AR (L)</button>
+      <button data-action="copy">Copy text</button>
+      <button data-action="clear">Clear text</button>
+      <button data-action="settings">Settings (S)</button>
+    </div>
+
+    <section class="panel">
+      <h2 id="state-line">Typed text</h2>
+      <div class="typed" id="typed"></div>
+    </section>
+
+    <section class="panel metrics" aria-labelledby="metrics-title">
+      <div class="panel-head">
+        <h2 id="metrics-title">Performance</h2>
+        <label>Drawing
+          <select id="render-mode">
+            <option value="commands">Canvas (fast)</option>
+            <option value="pixels">OpenCV (same as desktop)</option>
+          </select>
+        </label>
+      </div>
+
+      <dl class="tiles">
+        <div><dt>Frame rate</dt><dd><b id="m-fps">–</b> FPS</dd></div>
+        <div><dt>Time per frame</dt><dd><b id="m-frame">–</b> ms</dd></div>
+        <div><dt>Hand tracking runs on</dt><dd><b id="m-delegate">–</b></dd></div>
+        <div><dt>Loaded in</dt><dd><b id="m-load">–</b> s</dd></div>
+      </dl>
+
+      <div class="budget">
+        <div class="budget-label">
+          <span>Where each frame's time goes</span>
+          <span id="m-budget"></span>
+        </div>
+        <div class="bar" aria-hidden="true">
+          <i class="detect" id="bar-detect"></i>
+          <i class="python" id="bar-python"></i>
+          <i class="draw" id="bar-draw"></i>
+        </div>
+        <ul class="legend">
+          <li title="MediaPipe finds the hands in the camera frame"><i class="detect"></i>Hand tracking <b id="m-detect">–</b> ms</li>
+          <li title="The keyboard's Python code: gestures, key presses, layout"><i class="python"></i>Keyboard logic <b id="m-python">–</b> ms</li>
+          <li title="Putting the video and the keyboard on screen"><i class="draw"></i>Drawing <b id="m-draw">–</b> ms</li>
+        </ul>
+      </div>
+
+      <details>
+        <summary>Loading details</summary>
+        <dl class="load-details" id="load-details"></dl>
+      </details>
+    </section>
+  </main>
+
+  <video id="video" playsinline muted hidden></video>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

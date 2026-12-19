@@ -107,13 +107,13 @@ pixel-based threshold.
   blinking caret. (Basic newline/wrap/last-lines scrolling added for ENTER;
   blinking caret still missing.)
   ```
-- [ ] 🟢 Play a **click sound** on key press (`pygame` is already a
+- [ ] 🟢 Play a **click sound** on key press (needs an
   ```
-  dependency but unused).
+  audio library such as `pygame`).
   ```
 - [ ] 🟢 Fix the window name mismatch: `namedWindow("MacBook Camera")`
   ```
-  vs `imshow("Virtual Keyboard - Webcam")` in `main.py`.
+  vs `imshow("Virtual Keyboard - Webcam")` in `webcam.py`.
   ```
 
 ---
@@ -146,11 +146,6 @@ Follow [docs/evaluation-plan.md](docs/evaluation-plan.md).
 - [ ] 🟢 Remove unused code: `clear_all`, `draw_clear_button` and
   ```
   `press_key` in `keyboard.py`.
-  ```
-- [ ] 🟢 Remove the unused `numpy`/`pygame` dependencies (unless the click
-  ```
-  sound uses `pygame`), and drop the duplicate `requirements.txt` or
-  keep it in sync with `pyproject.toml`.
   ```
 
 ---

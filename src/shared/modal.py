@@ -1,6 +1,8 @@
 
 import cv2
 
+from src.shared import drawing
+
 
 class ConfirmModal:
     """A reusable "are you sure?" dialog with two buttons.
@@ -113,7 +115,7 @@ class ConfirmModal:
         frame_height, frame_width, _ = frame.shape
 
         # Dim everything behind the modal
-        frame[:] = (frame * 0.35).astype(frame.dtype)
+        drawing.dim(frame, 0.35)
 
         x1, y1, x2, y2 = self.get_box(frame_width, frame_height)
         cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 40, 40), cv2.FILLED)
@@ -270,7 +272,7 @@ class SettingsModal:
         """Dim the screen; draw the box, title, row labels and dwell value."""
 
         frame_height, frame_width, _ = frame.shape
-        frame[:] = (frame * 0.35).astype(frame.dtype)
+        drawing.dim(frame, 0.35)
 
         x1, y1, x2, y2 = self.get_box(frame_width, frame_height)
         cv2.rectangle(frame, (x1, y1), (x2, y2), (40, 40, 40), cv2.FILLED)
