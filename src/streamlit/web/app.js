@@ -1,5 +1,5 @@
 // The web app: MediaPipe JS detects the hands, and the same Python code as the
-// desktop app (src/*.py) runs in this tab with Pyodide. The server only hands
+// desktop app (src/shared) runs in this tab with Pyodide. The server only hands
 // out files; the video never leaves the browser.
 
 import { drawOps, drawVideoMirrored } from "./canvas_ops.js";
@@ -22,15 +22,15 @@ const MODEL_URL = new URL("../models/hand_landmarker.task", import.meta.url).hre
 
 // The app's modules, plus the browser adapter around them
 const PYTHON_FILES = [
-  "browser_runtime.py",
-  "clipboard.py",
-  "draw_recorder.py",
-  "drawing.py",
-  "hand_tracker.py",
-  "keyboard.py",
-  "modal.py",
-  "performance.py",
-  "pipeline.py",
+  "streamlit/browser_runtime.py",
+  "shared/clipboard.py",
+  "streamlit/draw_recorder.py",
+  "shared/drawing.py",
+  "shared/hand_tracker.py",
+  "shared/keyboard.py",
+  "shared/modal.py",
+  "shared/performance.py",
+  "shared/pipeline.py",
 ];
 
 // Glue between JS and browser_runtime.BrowserSession
@@ -38,7 +38,7 @@ const PYTHON_GLUE = `
 import json
 import cv2
 import numpy as np
-from browser_runtime import BrowserSession
+from src.streamlit.browser_runtime import BrowserSession
 
 session = BrowserSession(log_file=None)
 _buffers = {}
@@ -117,11 +117,11 @@ async function loadPython() {
   await timed("NumPy and OpenCV", () => pyodide.loadPackage(["numpy", "opencv-python"]));
 
   await timed("Keyboard code", async () => {
-    pyodide.FS.mkdirTree("/app");
+    for (const folder of ["shared", "streamlit"]) pyodide.FS.mkdirTree(`/app/src/${folder}`);
     await Promise.all(PYTHON_FILES.map(async (name) => {
       const response = await fetch(new URL(name, SRC_URL), { cache: "no-cache" });
       if (!response.ok) throw new Error(`Could not load ${name}: ${response.status}`);
-      pyodide.FS.writeFile(`/app/${name}`, await response.text());
+      pyodide.FS.writeFile(`/app/src/${name}`, await response.text());
     }));
     pyodide.runPython("import sys; sys.path.insert(0, '/app')");
     pyodide.runPython(PYTHON_GLUE);
@@ -333,7 +333,7 @@ function runAction(name) {
   updateState();
 }
 
-// The desktop app's hotkeys (main.py)
+// The desktop app's hotkeys (src/desktop/webcam.py)
 const HOTKEYS = {
   m: () => runAction("toggle_mode"),
   l: () => runAction("toggle_language"),

@@ -23,10 +23,10 @@ except Exception:
     cv2_stub.COLOR_BGR2GRAY = 0
     sys.modules["cv2"] = cv2_stub
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from keyboard import VirtualKeyboard
-from modal import ConfirmModal
+from src.shared.keyboard import VirtualKeyboard
+from src.shared.modal import ConfirmModal
 
 
 class TestKeyboardUsability(unittest.TestCase):
@@ -103,7 +103,7 @@ class TestKeyboardUsability(unittest.TestCase):
             captured["text"] = text
             return None
         # Patch the clipboard.copy_text used by keyboard module.
-        import keyboard as keyboard_module
+        from src.shared import keyboard as keyboard_module
         original = keyboard_module.copy_text
         keyboard_module.copy_text = fake_copy
         try:
@@ -118,8 +118,8 @@ class TestKeyboardUsability(unittest.TestCase):
     def test_copy_failure_is_handled(self):
         kb = self.make_keyboard()
         kb.typed_text = "keep me"
-        import keyboard as keyboard_module
-        from clipboard import ClipboardError
+        from src.shared import keyboard as keyboard_module
+        from src.shared.clipboard import ClipboardError
         original = keyboard_module.copy_text
         def fail(_text):
             raise ClipboardError("no clipboard")

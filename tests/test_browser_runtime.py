@@ -3,14 +3,14 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 import numpy as np
 
-import keyboard as keyboard_module
-import pipeline
-from browser_runtime import BrowserSession, results_from_hands
+from src.shared import keyboard as keyboard_module
+from src.shared import pipeline
+from src.streamlit.browser_runtime import BrowserSession, results_from_hands
 from test_hand_size_pinch import make_landmarks
 
 

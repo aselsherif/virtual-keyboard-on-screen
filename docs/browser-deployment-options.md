@@ -11,12 +11,12 @@ removed from the code; it is still in the git history (commit `ac484f3`).
 
 ## How it works
 
-- `app.py` is a Streamlit app (`st.App`) that also serves `web/`, `src/` and
-  `models/` as plain files. `src/streamlit_ui.py` is its page, which shows
-  `web/index.html` in a frame.
-- `web/app.js` loads Pyodide and the files from `src/`, starts and stops the
+- `app.py` is a Streamlit app (`st.App`) that also serves `src/` and `models/` as plain
+  files, and `src/streamlit/web/` under `/web`. `src/streamlit/ui.py` is its
+  page, which shows `web/index.html` in a frame.
+- `src/streamlit/web/app.js` loads Pyodide and the files from `src/`, starts and stops the
   camera, and runs the frame loop.
-- `src/browser_runtime.py` connects the two sides:
+- `src/streamlit/browser_runtime.py` connects the two sides:
   - `BrowserHandTracker` is a `HandTracker` whose `detect()` returns the
     landmarks JavaScript found. They come from the unmirrored video, so it
     mirrors x and swaps Left/Right to match the desktop app.
@@ -29,7 +29,7 @@ removed from the code; it is still in the git history (commit `ac484f3`).
 The **Drawing** menu in the Performance section switches between two ways to
 draw the keyboard:
 
-- **Canvas (fast)**, the default. `src/draw_recorder.py` replaces `cv2` in the
+- **Canvas (fast)**, the default. `src/streamlit/draw_recorder.py` replaces `cv2` in the
   app's modules with a recorder, so each call becomes a small command
   (`["rect", x1, y1, x2, y2, color, thickness]`, …) that JavaScript draws over
   the video. Python never sees the pixels. Text sizes still come from the real
@@ -75,7 +75,7 @@ A 30 FPS camera leaves 33 ms per frame, so both fit.
   desktop app uses Python 3.13 or newer with OpenCV 5.1. New imports in the
   files the browser loads must exist in Pyodide.
 - **New source files** used by the web app must be added to `PYTHON_FILES` in
-  `web/app.js`.
+  `src/streamlit/web/app.js`.
 - **`/src` is public.** The browser downloads the Python files, so don't put
   secrets there.
 - **Streamlit Community Cloud** serves the app under `/~/+/`. The page works

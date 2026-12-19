@@ -1,4 +1,4 @@
-// Draws the commands from src/draw_recorder.py on a 2D canvas.
+// Draws the commands from src/streamlit/draw_recorder.py on a 2D canvas.
 //
 // Coordinates are frame pixels in the mirrored frame, colors are CSS hex.
 // A thickness below 0 means cv2.FILLED.

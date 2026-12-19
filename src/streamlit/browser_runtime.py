@@ -14,11 +14,11 @@ detected on the *unmirrored* camera image.
 
 import json
 
-from draw_recorder import DrawRecorder
-from hand_tracker import HandTracker
-from keyboard import VirtualKeyboard
-from performance import PerformanceTracker
-from pipeline import FrameStatusTracker, process_frame
+from src.streamlit.draw_recorder import DrawRecorder
+from src.shared.hand_tracker import HandTracker
+from src.shared.keyboard import VirtualKeyboard
+from src.shared.performance import PerformanceTracker
+from src.shared.pipeline import FrameStatusTracker, process_frame
 
 
 class Landmark:

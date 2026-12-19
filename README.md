@@ -122,6 +122,15 @@ pip install -r requirements.txt
 
 ## 🚀 Running
 
+`app.py` starts both versions:
+
+| | With uv | Without uv |
+|---|---|---|
+| Desktop app | `./run.sh` | `python app.py` |
+| Web app | `./run_web.sh` | `streamlit run app.py` |
+
+### 🖥️ Desktop app
+
 ```bash
 ./run.sh
 ```
@@ -129,7 +138,7 @@ pip install -r requirements.txt
 or, without uv (from the project root, with the virtual environment active):
 
 ```bash
-python src/main.py
+python app.py
 ```
 
 The model path is resolved from the source files, so you can start it
@@ -143,7 +152,7 @@ it, then start the app again.
 The same keyboard also runs in the browser, inside a Streamlit app:
 
 1. MediaPipe's JavaScript build finds your hands, on your computer's GPU.
-2. The same Python code as the desktop app (`src/pipeline.py`) runs in the
+2. The same Python code as the desktop app (`src/shared/pipeline.py`) runs in the
    browser tab with [Pyodide](https://pyodide.org/), and a canvas shows the
    video with the keyboard on top.
 
@@ -333,26 +342,29 @@ appeared from being typed by accident.
 
 ```
 virtual-keyboard/
-├── app.py                     # Web app: Streamlit entry point, serves the files
+├── app.py                     # Entry point for both the desktop and the web app
 ├── models/
 │   └── hand_landmarker.task   # Pretrained MediaPipe hand model
 ├── src/
-│   ├── main.py                # Desktop app: webcam loop and window
-│   ├── streamlit_ui.py        # Web app: the Streamlit page
-│   ├── browser_runtime.py     # Web app: landmarks in, keyboard out (in the browser)
-│   ├── draw_recorder.py       # Web app: records cv2 drawing as canvas commands
-│   ├── pipeline.py            # Per-frame logic shared by both apps
-│   ├── clipboard.py           # Cross-platform clipboard helper (stdlib)
-│   ├── performance.py         # FPS/processing metrics and periodic logging
-│   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch, gestures
-│   ├── keyboard.py            # Keyboard layout, modes, key presses, caret, drawing
-│   ├── modal.py               # Quit confirmation and settings modals
-│   └── drawing.py             # Pixel drawing helpers (panel blend, dimming)
-├── web/
-│   ├── index.html, page.css   # The keyboard page shown inside Streamlit
-│   ├── app.js                 # Start/stop, the frame loop and the metrics
-│   ├── hands.js               # Camera and MediaPipe Hand Landmarker
-│   └── canvas_ops.js          # Draws the recorded commands on the canvas
+│   ├── desktop/
+│   │   └── webcam.py          # Desktop app: webcam loop and window
+│   ├── streamlit/
+│   │   ├── ui.py              # The Streamlit page
+│   │   ├── browser_runtime.py # Landmarks in, keyboard out (runs in the browser)
+│   │   ├── draw_recorder.py   # Records cv2 drawing as canvas commands
+│   │   └── web/               # The keyboard page shown inside Streamlit
+│   │       ├── index.html, page.css
+│   │       ├── app.js         # Start/stop, hotkeys, the frame loop and the metrics
+│   │       ├── hands.js       # Camera and MediaPipe Hand Landmarker
+│   │       └── canvas_ops.js  # Draws the recorded commands on the canvas
+│   └── shared/                # Used by both apps
+│       ├── pipeline.py        # Per-frame logic
+│       ├── hand_tracker.py    # MediaPipe wrapper: landmarks, cursor, pinch, gestures
+│       ├── keyboard.py        # Keyboard layout, modes, key presses, caret, drawing
+│       ├── modal.py           # Quit confirmation and settings modals
+│       ├── drawing.py         # Pixel drawing helpers (panel blend, dimming)
+│       ├── performance.py     # FPS/processing metrics and periodic logging
+│       └── clipboard.py       # Cross-platform clipboard helper (stdlib)
 ├── tests/                     # Unit tests (run without a webcam)
 ├── docs/
 │   ├── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
@@ -372,7 +384,7 @@ Settings are currently set in code:
 
 | Setting | Where | Default | Effect |
 |---|---|---|---|
-| Camera resolution | `main.py` | 1280×720 | Requested webcam resolution |
+| Camera resolution | `webcam.py` | 1280×720 | Requested webcam resolution |
 | Keyboard position | `keyboard.py`, `bottom_reserve` | 180 px | Computed from the frame size: centered, with this much space kept free below it for the metrics and hints |
 | Keyboard visible at start | `keyboard.py`, `keyboard_visible` | hidden | Whether the keyboard shows when the app starts |
 | Icon button size | `keyboard.py`, `side_key_size` | 50 px | Size of the right-edge icon buttons |

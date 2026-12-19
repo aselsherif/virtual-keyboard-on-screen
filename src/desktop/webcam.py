@@ -1,9 +1,11 @@
+"""Desktop app: the webcam loop and its window. Started by app.py."""
+
 import cv2
 
-from hand_tracker import HandTracker
-from keyboard import VirtualKeyboard
-from performance import PerformanceTracker
-from pipeline import FrameStatusTracker, process_frame
+from src.shared.hand_tracker import HandTracker
+from src.shared.keyboard import VirtualKeyboard
+from src.shared.performance import PerformanceTracker
+from src.shared.pipeline import FrameStatusTracker, process_frame
 
 def main():
 
@@ -77,6 +79,3 @@ def main():
         # Release webcam resources
         cap.release()
         cv2.destroyAllWindows()
-
-if __name__ == "__main__":
-    main()

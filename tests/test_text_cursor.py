@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_keyboard_usability  # noqa: F401  (stubs cv2 when it's missing)
 
-from keyboard import VirtualKeyboard
+from src.shared.keyboard import VirtualKeyboard
 
 FRAME = (720, 1280, 3)
 
