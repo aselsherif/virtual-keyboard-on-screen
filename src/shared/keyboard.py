@@ -4,9 +4,9 @@ import math
 import time
 import unicodedata
 
-import drawing
-from modal import ConfirmModal, SettingsModal
-from clipboard import ClipboardError, copy_text
+from src.shared import drawing
+from src.shared.modal import ConfirmModal, SettingsModal
+from src.shared.clipboard import ClipboardError, copy_text
 
 class VirtualKeyboard:
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 # Resolved from this file, so the app works from any working directory
 DEFAULT_MODEL_PATH = (
-    Path(__file__).resolve().parent.parent / "models" / "hand_landmarker.task"
+    Path(__file__).resolve().parents[2] / "models" / "hand_landmarker.task"
 )
 
 

@@ -25,9 +25,9 @@ except Exception:
     cv2_stub.COLOR_BGR2GRAY = 0
     sys.modules["cv2"] = cv2_stub
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from keyboard import VirtualKeyboard
+from src.shared.keyboard import VirtualKeyboard
 
 
 class FakeLandmark:
@@ -49,7 +49,7 @@ class FakeResults:
 
 def make_tracker(**kwargs):
     # Bypass mediapipe model loading for pure depth-state tests.
-    from hand_tracker import HandTracker
+    from src.shared.hand_tracker import HandTracker
 
     tracker = HandTracker.__new__(HandTracker)
     tracker.depth_press_delta = kwargs.get("depth_press_delta", 0.035)
@@ -77,7 +77,7 @@ class TestDepthMode(unittest.TestCase):
         # Regression for NameError: detect() referenced undefined global `mp`.
         import cv2 as cv2_mod
 
-        from hand_tracker import HandTracker
+        from src.shared.hand_tracker import HandTracker
 
         class FakeImage:
             last = None

@@ -11,7 +11,7 @@ const WASM_PATH = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wa
 // The keyboard is laid out in pixels for a 1280 px wide frame
 export const FRAME_WIDTH = 1280;
 
-// Same settings as HandTracker in src/hand_tracker.py
+// Same settings as HandTracker in src/shared/hand_tracker.py
 function landmarkerOptions(modelUrl, delegate) {
   return {
     baseOptions: { modelAssetPath: modelUrl, delegate },
@@ -71,7 +71,7 @@ export function frameSize(video) {
 }
 
 // Average grayscale brightness (0-255) of a small copy of the frame, like
-// frame_brightness() in src/pipeline.py, for when Python has no pixels.
+// frame_brightness() in src/shared/pipeline.py, for when Python has no pixels.
 export class BrightnessMeter {
   constructor() {
     this.canvas = document.createElement("canvas");

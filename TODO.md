@@ -113,7 +113,7 @@ pixel-based threshold.
   ```
 - [ ] 🟢 Fix the window name mismatch: `namedWindow("MacBook Camera")`
   ```
-  vs `imshow("Virtual Keyboard - Webcam")` in `main.py`.
+  vs `imshow("Virtual Keyboard - Webcam")` in `webcam.py`.
   ```
 
 ---

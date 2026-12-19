@@ -1,7 +1,7 @@
 
 import cv2
 
-import drawing
+from src.shared import drawing
 
 
 class ConfirmModal:

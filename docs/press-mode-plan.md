@@ -82,7 +82,7 @@ This keeps the logic simple: it doesn't need timestamps or history buffers.
 
 ## Code changes
 
-### `src/hand_tracker.py`
+### `src/shared/hand_tracker.py`
 
 Add one method:
 
@@ -94,7 +94,7 @@ def get_index_bend_angle(self, results):
 
 `is_pinching` and everything else stay unchanged.
 
-### `src/keyboard.py`
+### `src/shared/keyboard.py`
 
 * Add `PRESS_MODE = "PRESS"`.
 * Add settings and state in `__init__`:
@@ -117,7 +117,7 @@ def get_index_bend_angle(self, results):
 * Visual feedback: briefly fill the pressed key (about 150 ms) so the user
   sees that the tap registered.
 
-### `src/main.py`
+### `src/desktop/webcam.py`
 
 * Compute `bend_angle = tracker.get_index_bend_angle(results)` every frame.
 * Pass it to `keyboard.update(hovered_key, is_pinching, bend_angle)`.

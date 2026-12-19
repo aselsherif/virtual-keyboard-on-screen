@@ -2,7 +2,7 @@ import time
 
 import cv2
 
-from performance import PerformanceTracker, format_metrics
+from src.shared.performance import PerformanceTracker, format_metrics
 
 # Brightness/quality thresholds are configurable and intentionally simple.
 # Mean grayscale brightness is in [0, 255].
@@ -195,7 +195,7 @@ def _draw_bottom_metrics(frame, texts, margin=20, gap=10, right_limit=None):
 def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
     """Run one webcam frame through tracking, typing and drawing.
 
-    Shared by the desktop app (main.py) and the web app, so both
+    Shared by the desktop app (src/desktop) and the web app, so both
     behave the same. Returns the mirrored frame with everything drawn on it.
 
     ``status_tracker`` (FrameStatusTracker) and ``metrics``

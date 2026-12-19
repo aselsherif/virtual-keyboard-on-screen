@@ -18,11 +18,11 @@ import sys
 
 import numpy as np
 
-import drawing
-import hand_tracker
-import keyboard
-import modal
-import pipeline
+from src.shared import drawing
+from src.shared import hand_tracker
+from src.shared import keyboard
+from src.shared import modal
+from src.shared import pipeline
 
 # Modules that did ``import cv2`` at the top; hand_tracker also imports it
 # inside methods, which sys.modules covers.
