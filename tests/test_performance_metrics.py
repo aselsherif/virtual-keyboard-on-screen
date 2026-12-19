@@ -4,9 +4,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from performance import PerformanceTracker, format_metrics
+from src.shared.performance import PerformanceTracker, format_metrics
 
 
 class ListHandler(logging.Handler):

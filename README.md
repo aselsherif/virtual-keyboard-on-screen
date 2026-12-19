@@ -19,8 +19,8 @@ draw the keyboard. No custom dataset or training is needed.
   the keyboard button, by pressing the text box, or with a hand gesture.
 - 🙌 **Hand gestures**: two open palms facing the screen show the keyboard;
   a closed right fist held for 1 s hides it.
-- 📍 **Text caret**: press anywhere in the text box to move the caret, and
-  typing, `ENTER` and `BKSP` edit there.
+- 📍 **Text caret**: point at the text with only your index finger and the
+  caret follows it; typing, `ENTER` and `BKSP` edit there.
 - 🧰 **Icon buttons** on the right edge: show/hide keyboard, copy, clear and
   settings.
 - ⚙️ **Settings modal**: activation mode, dwell time, show/hide metrics and
@@ -77,10 +77,14 @@ The desktop and web video feeds both show `FPS: 28.5 | Processing: 12.4 ms`.
 - **Processing time** is measured with `time.perf_counter()` around the work
   inside `process_frame()`: mirroring, MediaPipe detection, fingertip/hover/
   pinch checks, keyboard update, and drawing the keyboard, text, landmarks and
-  cursor. It excludes camera capture, `cv2.waitKey()`, WebRTC transport and the
-  metrics overlay itself, so it is lower than the total frame duration.
-- **Logs**: a summary is written once per second to `performance.log` in the
-  current working directory by both apps. Each record includes the smoothed
+  cursor. It excludes camera capture, `cv2.waitKey()` and the metrics overlay
+  itself, so it is lower than the total frame duration. In the web app the
+  hands are detected before `process_frame()`, so detection isn't included.
+- **Web app panel**: the **Performance** section under the video shows the
+  frame rate, the total time per frame, and how that time splits between hand
+  tracking, the keyboard's Python code and drawing.
+- **Logs**: the desktop app writes a summary once per second to
+  `performance.log` in the current working directory. Each record includes the smoothed
   FPS, window FPS, last/average/min/max processing time and frame count. Use
   the same camera and resolution when comparing runs. If the log path is not
   writable, logging is disabled rather than stopping the app.
@@ -92,7 +96,7 @@ The desktop and web video feeds both show `FPS: 28.5 | Processing: 12.4 ms`.
 - ⚡ [uv](https://docs.astral.sh/uv/) (recommended), or `pip`
 
 Dependencies (installed automatically): `mediapipe`, `opencv-python`,
-`numpy`, `pygame`.
+`numpy`, `streamlit`.
 
 The hand model (`models/hand_landmarker.task`) is already included in the
 repository.
@@ -118,6 +122,15 @@ pip install -r requirements.txt
 
 ## 🚀 Running
 
+`app.py` starts both versions:
+
+| | With uv | Without uv |
+|---|---|---|
+| Desktop app | `./run.sh` | `python app.py` |
+| Web app | `./run_web.sh` | `streamlit run app.py` |
+
+### 🖥️ Desktop app
+
 ```bash
 ./run.sh
 ```
@@ -125,7 +138,7 @@ pip install -r requirements.txt
 or, without uv (from the project root, with the virtual environment active):
 
 ```bash
-python src/main.py
+python app.py
 ```
 
 The model path is resolved from the source files, so you can start it
@@ -136,51 +149,54 @@ it, then start the app again.
 
 ## 🌐 Web version (Streamlit)
 
-The same keyboard also runs in the browser. Your browser streams the webcam
-to a Streamlit app with WebRTC (`streamlit-webrtc`). Each frame goes through
-the same code as the desktop app (`src/pipeline.py`), and the drawn frame is
-streamed back.
+The same keyboard also runs in the browser, inside a Streamlit app:
+
+1. MediaPipe's JavaScript build finds your hands, on your computer's GPU.
+2. The same Python code as the desktop app (`src/shared/pipeline.py`) runs in the
+   browser tab with [Pyodide](https://pyodide.org/), and a canvas shows the
+   video with the keyboard on top.
+
+Streamlit only serves the files. The video never leaves your browser, and the
+server doesn't need a GPU. See
+[docs/browser-deployment-options.md](docs/browser-deployment-options.md) for
+how it works and why it was chosen.
 
 ### ▶️ Run locally
 
 ```bash
-uv sync --extra web
 ./run_web.sh
 ```
 
-Then open http://localhost:8501, press **START** and allow camera access.
-Browsers only allow the camera on `localhost` or over HTTPS.
+or, without uv: `streamlit run app.py`.
+
+Then open http://localhost:8501, wait for **Ready**, press **Start Camera**
+and allow camera access. **Stop Camera** turns the camera off and keeps your
+text. Browsers only allow the camera on `localhost` or over HTTPS.
+
+The first visit downloads about 31 MB (Python, NumPy, OpenCV and MediaPipe).
+The browser caches it, so later visits start in a few seconds.
 
 Differences from the desktop app:
 
 | Desktop | Web |
 |---|---|
-| `M` / `L` on the laptop keyboard | **Toggle PINCH / DWELL / DEPTH** / **Toggle EN / AR** buttons in the sidebar (or the on-screen settings) |
-| `S` / `Enter` shortcuts for the settings | Use the gear button and **DONE** on screen |
-| `X (Q)` key and `Q` to quit | Hidden; close the tab or press **STOP** |
-| Text shown only on the video | Also shown under the video, with a copy button |
+| `M`, `L`, `S` and `Enter` on the laptop keyboard | The same keys, plus buttons under the video |
+| `Q` quits the app | `Q` stops the camera, like **Stop Camera** |
+| `X (Q)` key on screen | Hidden |
+| Text shown only on the video | Also shown under the video, with a **Copy text** button |
 
 Browsers often send 640×480. The app scales every frame to 1280 px wide,
 because the keyboard is laid out in pixels for that width.
 
 ### ☁️ Deploy (Streamlit Community Cloud)
 
-1. Push the branch to GitHub and create an app with **main file
-   `src/streamlit_app.py`**. Under **Advanced settings**, pick
-   **Python 3.13**: the default is 3.12, which this project doesn't
-   support.
-2. Dependencies come from `src/requirements.txt` (next to the entry
-   point). System libraries that OpenCV needs on Linux come from
-   `packages.txt`.
-3. **Add a TURN server.** On localhost the browser connects to the app
-   directly. Once deployed, most networks block that, and the video stays
-   black. Get TURN credentials from a provider (Twilio, Metered, …) and
-   paste them into the app's **Secrets** in the format of
-   `.streamlit/secrets.toml.example`.
+Push the branch to GitHub and create an app with **main file `app.py`**. Under
+**Advanced settings**, pick **Python 3.13**: the project doesn't support older
+versions.
 
-Every frame goes from the browser to the server and back, so expect some
-lag on a free host. DWELL mode copes with it better than PINCH with key
-repeat.
+The dependencies are at the repository root. `requirements.txt` and `uv.lock`
+list the same packages, so it doesn't matter which one the host installs from.
+No secrets, TURN server or Linux system packages are needed.
 
 ## 🖥️ Screen layout
 
@@ -200,8 +216,9 @@ repeat.
 +----------------------------------------------------------------+
 ```
 
-- **Text box** (top): shows the typed text with a blinking caret. Press it to
-  move the caret (and to show a hidden keyboard).
+- **Text box** (top): shows the typed text with a blinking caret. Point at it
+  with only your index finger to move the caret; press it to show a hidden
+  keyboard.
 - **Keyboard** (bottom center): hidden by default. When the numpad opens, the
   keyboard moves left to make room for it.
 - **Icon buttons** (right edge, top to bottom):
@@ -255,10 +272,13 @@ key under it turns yellow.
 
 ### 📍 Moving the caret
 
-Point at the text box: a faint line shows where the caret will go. Press
-(pinch, dwell or depth, like any key) to move the caret there. Letters,
-`SPACE` and `ENTER` are inserted at the caret, and `BKSP` deletes the
-character before it. Pressing past the end of the text puts the caret back
+Close your hand, leave only your index finger open, and point at the text
+box. After 0.2 s the caret follows your finger. To leave it where it is, open
+your hand or move out of the box. This works the same in every mode, and your
+thumb can be in or out.
+
+Letters, `SPACE` and `ENTER` are inserted at the caret, and `BKSP` deletes the
+character before it. Pointing past the end of the text puts the caret back
 at the end. The box shows two lines and scrolls to keep the caret visible.
 
 ### 🤏 PINCH mode (default)
@@ -304,7 +324,7 @@ Depth uses MediaPipe index-fingertip landmark `z` (landmark 8), which is **relat
 | `SPACE` | Type a space |
 | Keyboard / Copy / Clear / Settings icon buttons | Show/hide keyboard, copy, clear, open settings |
 | `X (Q)` key | Asks "Close the app?" before quitting |
-| `Q` on your computer keyboard | Quit |
+| `Q` on your computer keyboard | Quit (web app: stop the camera) |
 
 A pressed key briefly fills in yellow. The current mode is shown in the
 bottom-right corner.
@@ -320,35 +340,52 @@ appeared from being typed by accident.
 - `Low lighting` appears when average frame brightness stays below a configurable threshold.
 - If the room is bright but no hand is detected, the app shows `No hand detected` (not `Low lighting`).
 - `SHIFT` is one-shot: it affects the next applicable English letter only. Pressing special keys (ENTER, BKSP, SPACE, COPY, language switch, etc.) does not consume it. With CAPS on, SHIFT inverts case for that next English letter (XOR behavior).
-- `COPY` copies the full text buffer, including newlines and Arabic characters. On desktop it uses the OS clipboard. On a remote Streamlit deployment, the browser code-block copy button is the reliable user clipboard path.
+- `COPY` copies the full text buffer, including newlines and Arabic characters. The desktop app uses the OS clipboard; the web app uses the browser's.
 
 ## 📁 Project structure
 
+New to the code? Start with [docs/architecture.md](docs/architecture.md), then
+[docs/frame-flow.md](docs/frame-flow.md) and [docs/metrics.md](docs/metrics.md).
+
 ```
 virtual-keyboard/
+├── app.py                     # Entry point for both the desktop and the web app
 ├── models/
 │   └── hand_landmarker.task   # Pretrained MediaPipe hand model
 ├── src/
-│   ├── main.py                # Desktop app: webcam loop and window
-│   ├── streamlit_app.py       # Web app: browser webcam over WebRTC
-│   ├── pipeline.py            # Per-frame logic shared by both apps
-│   ├── clipboard.py           # Cross-platform clipboard helper (stdlib)
-│   ├── performance.py         # FPS/processing metrics and periodic logging
-│   ├── requirements.txt       # Dependencies for the web app (deploys)
-│   ├── hand_tracker.py        # MediaPipe wrapper: landmarks, cursor, pinch, gestures
-│   ├── keyboard.py            # Keyboard layout, modes, key presses, caret, drawing
-│   └── modal.py               # Quit confirmation and settings modals
+│   ├── desktop/
+│   │   └── webcam.py          # Desktop app: webcam loop and window
+│   ├── streamlit/
+│   │   ├── ui.py              # The Streamlit page
+│   │   ├── browser_runtime.py # Landmarks in, keyboard out (runs in the browser)
+│   │   ├── draw_recorder.py   # Records cv2 drawing as canvas commands
+│   │   └── web/               # The keyboard page shown inside Streamlit
+│   │       ├── index.html, page.css
+│   │       ├── app.js         # Start/stop, hotkeys, the frame loop and the metrics
+│   │       ├── hands.js       # Camera and MediaPipe Hand Landmarker
+│   │       └── canvas_ops.js  # Draws the recorded commands on the canvas
+│   └── shared/                # Used by both apps
+│       ├── pipeline.py        # Per-frame logic
+│       ├── hand_tracker.py    # MediaPipe wrapper: landmarks, cursor, pinch, gestures
+│       ├── keyboard.py        # Keyboard layout, modes, key presses, caret, drawing
+│       ├── modal.py           # Quit confirmation and settings modals
+│       ├── drawing.py         # Pixel drawing helpers (panel blend, dimming)
+│       ├── performance.py     # FPS/processing metrics and periodic logging
+│       └── clipboard.py       # Cross-platform clipboard helper (stdlib)
 ├── tests/                     # Unit tests (run without a webcam)
 ├── docs/
+│   ├── architecture.md        # The parts of the app and how data flows
+│   ├── frame-flow.md          # What happens to each frame, with flowcharts
+│   ├── metrics.md             # How each on-screen number is calculated
 │   ├── press-mode-plan.md     # Plan for a future "air tap" PRESS mode
-│   └── distance-estimation.md # Relative palm-size distance hints and tuning
+│   ├── distance-estimation.md # Relative palm-size distance hints and tuning
+│   └── browser-deployment-options.md # How the web app works, and why
 ├── setup.sh                   # Install dependencies with uv
 ├── run.sh                     # Start the desktop app with uv
 ├── run_web.sh                 # Start the web app with uv
-├── packages.txt               # Linux system libraries for deploys
 ├── pyproject.toml             # Project and dependency definition
 ├── uv.lock                    # Locked dependency versions
-└── requirements.txt           # Dependencies for plain pip
+└── requirements.txt           # The same dependencies, for pip and hosts
 ```
 
 ## ⚙️ Configuration
@@ -357,7 +394,7 @@ Settings are currently set in code:
 
 | Setting | Where | Default | Effect |
 |---|---|---|---|
-| Camera resolution | `main.py` | 1280×720 | Requested webcam resolution |
+| Camera resolution | `webcam.py` | 1280×720 | Requested webcam resolution |
 | Keyboard position | `keyboard.py`, `bottom_reserve` | 180 px | Computed from the frame size: centered, with this much space kept free below it for the metrics and hints |
 | Keyboard visible at start | `keyboard.py`, `keyboard_visible` | hidden | Whether the keyboard shows when the app starts |
 | Icon button size | `keyboard.py`, `side_key_size` | 50 px | Size of the right-edge icon buttons |
@@ -371,6 +408,7 @@ Settings are currently set in code:
 | Dwell time | Settings, or `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
 | Show metrics / gestures | Settings, or `keyboard.py`, `show_metrics`, `gestures_enabled` | ON / ON | Metrics bar and show/hide gestures |
 | Gesture timing | `hand_tracker.py`, `PALMS_HOLD_SECONDS`, `FIST_HOLD_SECONDS` | 0.4 s / 1.0 s | How long to hold the open-palms / fist gesture |
+| Pointing gesture | `hand_tracker.py`, `POINT_HOLD_SECONDS`, `POINT_GRACE_SECONDS` | 0.2 s / 0.3 s | How long to point before the caret follows, and how long a tracking glitch is ignored |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
 | Number of hands | `hand_tracker.py`, `max_hands` | 2 | Two hands for the open-palms gesture; typing follows one hand |
 | Performance log | `performance.py`, `PerformanceTracker(log_file=…)` | `performance.log` | File for once-per-second FPS/processing summaries |
@@ -401,7 +439,7 @@ Settings are currently set in code:
 - There is no calibration step yet.
 - The main letter rows do not include every symbol/punctuation key; the numpad provides digits.
 - Brightness-based low-light detection is heuristic (average frame luminance), so very dark scenes or unusual camera exposure can be misclassified.
-- On remote web deployments, OS clipboard commands copy on the server, not the user's browser; use the Streamlit code-block copy button there.
+- Some browsers only allow copying right after a click. If the on-screen copy key is blocked there, use the **Copy text** button under the video.
 - The keyboard is placed from the frame size, but its keys have fixed pixel
   sizes designed for 1280×720.
 - The gestures are tuned on hand geometry, not tested widely yet. The fist
@@ -420,7 +458,7 @@ Settings are currently set in code:
 
 ## 🧰 Built with
 
-- 🌐 [Streamlit](https://streamlit.io/) and [streamlit-webrtc](https://github.com/whitphx/streamlit-webrtc)
+- 🌐 [Streamlit](https://streamlit.io/) and [Pyodide](https://pyodide.org/)
 - 🖐️ [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
 - 👁️ [OpenCV](https://opencv.org/)
 - ⚡ [uv](https://docs.astral.sh/uv/)
