@@ -6,9 +6,8 @@ operations in drawing.py. While ``DrawRecorder.record()`` runs a frame, those
 calls are swapped for recorders, so nothing is drawn: each call becomes a
 small list such as ``["rect", x1, y1, x2, y2, "#rrggbb", thickness]``.
 
-JavaScript (web/shared/canvas_ops.js) draws the commands over the video.
-Python never needs the camera pixels, so they never cross into WASM
-(option 1) or over the network (option 2).
+JavaScript (web/canvas_ops.js) draws the commands over the video. Python
+never needs the camera pixels, so they are never copied into WASM.
 
 Text layout still uses the real ``cv2.getTextSize``, so keys and labels
 sit where they do in the desktop app. The width cv2 measured is sent with

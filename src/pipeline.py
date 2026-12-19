@@ -195,7 +195,7 @@ def _draw_bottom_metrics(frame, texts, margin=20, gap=10, right_limit=None):
 def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
     """Run one webcam frame through tracking, typing and drawing.
 
-    Shared by the desktop app (main.py) and the Streamlit app, so both
+    Shared by the desktop app (main.py) and the web app, so both
     behave the same. Returns the mirrored frame with everything drawn on it.
 
     ``status_tracker`` (FrameStatusTracker) and ``metrics``
@@ -205,7 +205,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
     performance = metrics if metrics is not None else _get_default_metrics()
 
     # Frame starts are used for FPS only. Processing time below excludes
-    # camera capture/WaitKey/WebRTC transport and this metrics overlay.
+    # camera capture/WaitKey and this metrics overlay.
     frame_start = time.perf_counter()
     processing_start = frame_start
 
