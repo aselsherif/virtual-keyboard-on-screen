@@ -19,8 +19,8 @@ draw the keyboard. No custom dataset or training is needed.
   the keyboard button, by pressing the text box, or with a hand gesture.
 - 🙌 **Hand gestures**: two open palms facing the screen show the keyboard;
   a closed right fist held for 1 s hides it.
-- 📍 **Text caret**: press anywhere in the text box to move the caret, and
-  typing, `ENTER` and `BKSP` edit there.
+- 📍 **Text caret**: point at the text with only your index finger and the
+  caret follows it; typing, `ENTER` and `BKSP` edit there.
 - 🧰 **Icon buttons** on the right edge: show/hide keyboard, copy, clear and
   settings.
 - ⚙️ **Settings modal**: activation mode, dwell time, show/hide metrics and
@@ -216,8 +216,9 @@ No secrets, TURN server or Linux system packages are needed.
 +----------------------------------------------------------------+
 ```
 
-- **Text box** (top): shows the typed text with a blinking caret. Press it to
-  move the caret (and to show a hidden keyboard).
+- **Text box** (top): shows the typed text with a blinking caret. Point at it
+  with only your index finger to move the caret; press it to show a hidden
+  keyboard.
 - **Keyboard** (bottom center): hidden by default. When the numpad opens, the
   keyboard moves left to make room for it.
 - **Icon buttons** (right edge, top to bottom):
@@ -271,10 +272,13 @@ key under it turns yellow.
 
 ### 📍 Moving the caret
 
-Point at the text box: a faint line shows where the caret will go. Press
-(pinch, dwell or depth, like any key) to move the caret there. Letters,
-`SPACE` and `ENTER` are inserted at the caret, and `BKSP` deletes the
-character before it. Pressing past the end of the text puts the caret back
+Close your hand, leave only your index finger open, and point at the text
+box. After 0.2 s the caret follows your finger. To leave it where it is, open
+your hand or move out of the box. This works the same in every mode, and your
+thumb can be in or out.
+
+Letters, `SPACE` and `ENTER` are inserted at the caret, and `BKSP` deletes the
+character before it. Pointing past the end of the text puts the caret back
 at the end. The box shows two lines and scrolls to keep the caret visible.
 
 ### 🤏 PINCH mode (default)
@@ -404,6 +408,7 @@ Settings are currently set in code:
 | Dwell time | Settings, or `keyboard.py`, `dwell_time` | 0.8 s | How long to hold on a key in DWELL mode |
 | Show metrics / gestures | Settings, or `keyboard.py`, `show_metrics`, `gestures_enabled` | ON / ON | Metrics bar and show/hide gestures |
 | Gesture timing | `hand_tracker.py`, `PALMS_HOLD_SECONDS`, `FIST_HOLD_SECONDS` | 0.4 s / 1.0 s | How long to hold the open-palms / fist gesture |
+| Pointing gesture | `hand_tracker.py`, `POINT_HOLD_SECONDS`, `POINT_GRACE_SECONDS` | 0.2 s / 0.3 s | How long to point before the caret follows, and how long a tracking glitch is ignored |
 | Detection confidence | `hand_tracker.py`, `HandTracker(...)` | 0.7 | Lower it if the hand is hard to detect |
 | Number of hands | `hand_tracker.py`, `max_hands` | 2 | Two hands for the open-palms gesture; typing follows one hand |
 | Performance log | `performance.py`, `PerformanceTracker(log_file=…)` | `performance.log` | File for once-per-second FPS/processing summaries |

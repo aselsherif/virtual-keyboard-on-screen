@@ -48,6 +48,10 @@ class HandTracker:
     # the tip is no farther from the wrist than this times the PIP joint.
     FINGER_CURLED_RATIO = 1.0
     FIST_HOLD_SECONDS = 1.0
+    # Pointing with only the index finger (moves the text caret): how long
+    # to hold it before it counts, and how long a lost shape is forgiven.
+    POINT_HOLD_SECONDS = 0.2
+    POINT_GRACE_SECONDS = 0.3
 
     # Connections between the 21 hand landmarks
     HAND_CONNECTIONS = [
@@ -246,6 +250,46 @@ class HandTracker:
             <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
             for pip, tip in ((6, 8), (10, 12), (14, 16), (18, 20))
         )
+
+    @classmethod
+    def is_pointing(cls, landmarks):
+        """Only the index finger is open; the thumb is ignored."""
+
+        wrist = landmarks[0]
+        index_open = (
+            cls._distance(wrist, landmarks[8])
+            >= cls.FINGER_EXTENDED_RATIO * cls._distance(wrist, landmarks[6])
+        )
+        return index_open and all(
+            cls._distance(wrist, landmarks[tip])
+            <= cls.FINGER_CURLED_RATIO * cls._distance(wrist, landmarks[pip])
+            for pip, tip in ((10, 12), (14, 16), (18, 20))
+        )
+
+    def update_pointing(self, results, now=None):
+        """True on every frame the typing hand points, once held briefly.
+
+        False as soon as the shape is lost, so opening the hand stops the
+        caret at once. A short loss (a tracking glitch) doesn't restart the
+        hold.
+        """
+        now = time.monotonic() if now is None else now
+        hands = results.hand_landmarks
+
+        if not hands or not self.is_pointing(hands[0]):
+            last = getattr(self, "_point_last", None)
+            if last is None or now - last > self.POINT_GRACE_SECONDS:
+                self._point_since = None
+            return False
+
+        last = getattr(self, "_point_last", None)
+        if (
+            getattr(self, "_point_since", None) is None
+            or now - last > self.POINT_GRACE_SECONDS
+        ):
+            self._point_since = now
+        self._point_last = now
+        return now - self._point_since >= self.POINT_HOLD_SECONDS
 
     @staticmethod
     def find_hand(results, label):
