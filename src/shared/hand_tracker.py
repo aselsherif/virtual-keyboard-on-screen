@@ -16,6 +16,9 @@ class HandTracker:
     # (landmarks 0 -> 9) is typically ~175 px. The old fixed 30 px threshold
     # gives 30 / 175 ~= 0.17, so 0.17 preserves the same feel for an average hand.
     DEFAULT_PINCH_RATIO = 0.17
+    # Once pinched, the fingers must open past this to count as released, so
+    # a value wobbling around the press limit isn't read as several pinches.
+    PINCH_RELEASE_RATIO = 0.21
 
     # Relative distance estimate (not centimeters). Uses apparent palm width
     # (landmarks 5=index knuckle, 17=pinky knuckle) in pixels.
@@ -778,6 +781,20 @@ class HandTracker:
 
         distance = math.hypot(index_x - thumb_x, index_y - thumb_y)
         return distance / hand_size
+
+    def update_pinch(self, ratio):
+        """True while pinching, with separate press and release limits.
+
+        Starts below DEFAULT_PINCH_RATIO and ends above PINCH_RELEASE_RATIO,
+        or as soon as the hand is lost (ratio is None).
+        """
+        limit = (
+            self.PINCH_RELEASE_RATIO
+            if getattr(self, "_pinch_held", False)
+            else self.DEFAULT_PINCH_RATIO
+        )
+        self._pinch_held = ratio is not None and ratio < limit
+        return self._pinch_held
 
     def is_pinching(self, results, frame_shape, threshold=DEFAULT_PINCH_RATIO):
         """True when the thumb-index pinch ratio is below the threshold.
