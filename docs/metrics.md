@@ -111,6 +111,13 @@ hand size = distance(wrist, middle knuckle)
 If the result is **below 0.17**, it counts as a pinch. The screen shows both
 numbers, for example `Pinch: 0.12 / 0.17`.
 
+Three rules stop a shaky pinch from typing extra letters:
+
+- **Two limits:** the pinch starts below 0.17 but ends only above 0.21.
+- **Stall:** after a press, new pinches are ignored for 0.5 s. The key stays lit
+  until then.
+- **One pinch, one key:** sliding to another key while pinching types nothing.
+
 | Fingers | Finger gap | Hand size | Pinch | Result |
 |---|---|---|---|---|
 | Closed | 20 px | 160 px | 0.125 | Pinch |

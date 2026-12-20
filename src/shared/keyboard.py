@@ -112,6 +112,10 @@ class VirtualKeyboard:
         self.initial_delay = 1.0  # Wait 1 second
         self.repeat_interval = 0.2  # Repeat every 200 ms
 
+        # Pinch stall: after a press, ignore new pinches for this long
+        self.pinch_stall_time = 0.5
+        self.stall_until = 0.0
+
         # Current key repetition state
         self.current_key = None
         self.next_repeat_time = None
@@ -592,6 +596,11 @@ class VirtualKeyboard:
             self.next_repeat_time = None
 
     def update_key_press(self, key, is_pinching):
+        """Pinch mode: one pinch presses one key, then repeats it if held.
+
+        After a press, new pinches are ignored for pinch_stall_time, so a
+        shaky pinch can't type extra letters.
+        """
 
         current_time = time.monotonic()
 
@@ -600,16 +609,25 @@ class VirtualKeyboard:
                 self.wait_for_release = False
             return
 
-        if not is_pinching or key is None:
+        if not is_pinching:
             self.current_key = None
             self.next_repeat_time = None
             return
 
-        key_label = key["label"]
+        # This pinch hasn't pressed anything yet
+        if self.current_key is None:
 
-        if key_label != self.current_key:
+            # Started during the stall: drop the whole pinch, so it doesn't
+            # type late when the stall ends
+            if current_time < self.stall_until:
+                self.wait_for_release = True
+                return
 
-            self.current_key = key_label
+            if key is None:
+                return
+
+            self.current_key = key["label"]
+            self.stall_until = current_time + self.pinch_stall_time
 
             self.press(key)
 
@@ -619,10 +637,16 @@ class VirtualKeyboard:
 
             return
 
-        if not self.is_repeatable_key(key_label):
+        # Slid off the pressed key: other keys need a new pinch
+        if key is None or key["label"] != self.current_key:
+            return
+
+        if not self.is_repeatable_key(self.current_key):
             return
 
         if current_time >= self.next_repeat_time:
+
+            self.stall_until = current_time + self.pinch_stall_time
 
             self.press(key)
 
@@ -639,7 +663,7 @@ class VirtualKeyboard:
         self.handle_key_action(key["label"])
 
     def is_key_active(self, key):
-        """Pressed just now, or still held with a pinch."""
+        """Pressed just now, still held with a pinch, or stalling after it."""
 
         if self.pressed_key is None or key != self.pressed_key:
             return False
@@ -649,7 +673,10 @@ class VirtualKeyboard:
 
         return (
             self.mode == self.PINCH_MODE
-            and self.current_key == key["label"]
+            and (
+                self.current_key == key["label"]
+                or time.monotonic() < self.stall_until
+            )
         )
 
     def is_english_letter(self, label):

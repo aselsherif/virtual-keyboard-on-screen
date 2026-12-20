@@ -41,6 +41,9 @@ class FakeTracker:
     def get_pinch_ratio(self, results, frame_shape):
         return 0.25
 
+    def update_pinch(self, ratio):
+        return False
+
     def get_depth_state(self):
         return {"available": False, "z": None, "baseline_z": None, "delta": None,
                 "pressed": False, "press_event": False, "state": "released"}

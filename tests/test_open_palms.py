@@ -97,7 +97,7 @@ class TestHoldTimer(unittest.TestCase):
         palms = Results([LEFT_PALM, RIGHT_PALM])
         self.assertFalse(t.update_open_palms(palms, now=0.0))
         self.assertFalse(t.update_open_palms(palms, now=0.2))
-        self.assertTrue(t.update_open_palms(palms, now=0.45))
+        self.assertTrue(t.update_open_palms(palms, now=0.55))
         self.assertFalse(t.update_open_palms(palms, now=1.0))
 
     def test_rearms_after_gesture_ends(self):
@@ -107,14 +107,14 @@ class TestHoldTimer(unittest.TestCase):
         self.assertTrue(t.update_open_palms(palms, now=0.5))
         self.assertFalse(t.update_open_palms(Results([RIGHT_PALM]), now=0.6))
         self.assertFalse(t.update_open_palms(palms, now=0.7))
-        self.assertTrue(t.update_open_palms(palms, now=1.2))
+        self.assertTrue(t.update_open_palms(palms, now=1.25))
 
     def test_brief_flash_does_not_fire(self):
         t = tracker()
         palms = Results([LEFT_PALM, RIGHT_PALM])
         t.update_open_palms(palms, now=0.0)
         t.update_open_palms(Results([]), now=0.2)
-        self.assertFalse(t.update_open_palms(palms, now=0.45))
+        self.assertFalse(t.update_open_palms(palms, now=0.55))
 
 
 class TestPrimaryHand(unittest.TestCase):

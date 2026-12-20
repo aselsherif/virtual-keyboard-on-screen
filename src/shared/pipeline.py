@@ -262,10 +262,7 @@ def process_frame(frame, tracker, keyboard, status_tracker=None, metrics=None):
     pinch_threshold = tracker.DEFAULT_PINCH_RATIO
     # Pinch is already hand-size-relative (thumb-index / hand size), so we do
     # not apply palm-distance compensation again to avoid double scaling.
-    is_pinching = (
-        pinch_ratio is not None
-        and pinch_ratio < pinch_threshold
-    )
+    is_pinching = tracker.update_pinch(pinch_ratio)
     depth_press_event = False
     depth_state = tracker.get_depth_state()
     if keyboard.mode == keyboard.DEPTH_MODE:

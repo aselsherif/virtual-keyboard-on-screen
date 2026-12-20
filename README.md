@@ -47,7 +47,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 
 | Mode | Press | Press the same key again |
 |---|---|---|
-| 🤏 **PINCH** (default) | Pinch your thumb and index finger | Pinch again, or keep pinching to repeat |
+| 🤏 **PINCH** (default) | Pinch your thumb and index finger | Open your fingers and pinch again after 0.5 s, or keep pinching to repeat |
 | ⏳ **DWELL** | Hold still on the key for 0.8 s | Move off the key and back |
 | 👆 **DEPTH** (experimental) | Move your finger toward the camera | Pull back, then move forward again |
 
@@ -55,7 +55,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 
 | Gesture | Result |
 |---|---|
-| Two open palms facing the screen, for 0.4 s | Shows the keyboard |
+| Two open palms facing the screen, for 0.5 s | Shows the keyboard |
 | Thumb up with either hand, for 0.5 s | Confirms the open window (**DONE** in the settings, **QUIT** when closing the app). With no window open, hides the keyboard |
 | Only the index finger open, pointing at the text box | The text cursor follows your finger. Open your hand to leave it there |
 
@@ -123,4 +123,8 @@ uv run python -m unittest discover -s tests
 - **The hand isn't detected:** use even lighting, keep your whole hand in view
   and avoid busy backgrounds.
 - **Pinches are missed, or fire too easily:** change `DEFAULT_PINCH_RATIO` in
-  `src/shared/hand_tracker.py`. A higher value makes pinching easier.
+  `src/shared/hand_tracker.py`. A higher value makes pinching easier; keep it
+  below `PINCH_RELEASE_RATIO`.
+- **One pinch types twice, or fast pinches are ignored:** after each press, new
+  pinches are ignored for 0.5 s. Change `pinch_stall_time` in
+  `src/shared/keyboard.py`.
