@@ -53,46 +53,21 @@ class TestKeyboardUsability(unittest.TestCase):
         self.press(kb, VirtualKeyboard.CLEAR)
         self.assertEqual(kb.typed_text, "")
 
-    def test_shift_capitalizes_next_english_letter_then_resets(self):
+    def test_caps_capitalizes_english_letters_until_pressed_again(self):
         kb = self.make_keyboard()
-        self.press(kb, VirtualKeyboard.SHIFT)
-        self.assertTrue(kb.shift_active)
         self.press(kb, "a")
-        self.assertEqual(kb.typed_text, "A")
-        self.assertFalse(kb.shift_active)
+        self.press(kb, VirtualKeyboard.CAPS)
         self.press(kb, "b")
-        self.assertEqual(kb.typed_text, "Ab")
-
-    def test_shift_does_not_consume_on_special_keys(self):
-        kb = self.make_keyboard()
-        self.press(kb, VirtualKeyboard.SHIFT)
-        self.press(kb, VirtualKeyboard.ENTER)
-        self.assertTrue(kb.shift_active)
-        self.assertEqual(kb.typed_text, "\n")
         self.press(kb, "c")
-        self.assertEqual(kb.typed_text, "\nC")
-        self.assertFalse(kb.shift_active)
+        self.press(kb, VirtualKeyboard.CAPS)
+        self.press(kb, "d")
+        self.assertEqual(kb.typed_text, "aBCd")
 
-    def test_shift_with_caps_interaction(self):
+    def test_caps_does_not_affect_arabic_or_symbols(self):
         kb = self.make_keyboard()
-        kb.caps_lock = True
-        self.press(kb, VirtualKeyboard.SHIFT)
-        self.press(kb, "a")  # CAPS on + SHIFT => lowercase (XOR)
-        self.press(kb, "b")
-        self.assertEqual(kb.typed_text, "aB")
-
-    def test_shift_does_not_affect_arabic_or_symbols(self):
-        kb = self.make_keyboard()
-        self.press(kb, VirtualKeyboard.SHIFT)
-        self.assertTrue(kb.shift_active)
-        self.press(kb, "ش")
-        self.assertEqual(kb.typed_text, "ش")
-        # SHIFT should remain active because Arabic letter is not applicable.
-        self.assertTrue(kb.shift_active)
-        self.press(kb, ".")
-        self.assertEqual(kb.typed_text, "ش.")
-        self.assertTrue(kb.shift_active)
-        self.press(kb, "a")
+        self.press(kb, VirtualKeyboard.CAPS)
+        for label in ("ش", ".", "a"):
+            self.press(kb, label)
         self.assertEqual(kb.typed_text, "ش.A")
 
     def test_copy_copies_full_buffer_and_keeps_text(self):
@@ -134,13 +109,13 @@ class TestKeyboardUsability(unittest.TestCase):
 
     def test_non_repeatable_special_keys_do_not_repeat(self):
         kb = self.make_keyboard()
-        # Simulate held pinch on SHIFT: first press toggles on.
-        kb.update_key_press({"label": VirtualKeyboard.SHIFT}, True)
-        first = kb.shift_active
+        # Simulate held pinch on CAPS: first press toggles on.
+        kb.update_key_press({"label": VirtualKeyboard.CAPS}, True)
+        self.assertTrue(kb.caps_lock)
         # Time passes beyond repeat interval but key should not repeat.
         kb.next_repeat_time = 0
-        kb.update_key_press({"label": VirtualKeyboard.SHIFT}, True)
-        self.assertEqual(kb.shift_active, first)
+        kb.update_key_press({"label": VirtualKeyboard.CAPS}, True)
+        self.assertTrue(kb.caps_lock)
 
     def test_get_text_lines_preserves_newlines(self):
         kb = self.make_keyboard()

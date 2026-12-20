@@ -14,7 +14,6 @@ class VirtualKeyboard:
     SPACE = "SPACE"
     CLEAR = "CLEAR"
     CAPS = "CAPS"
-    SHIFT = "SHIFT"
     ENTER = "ENTER"
     MODE = "MODE"
     QUIT = "QUIT"
@@ -31,7 +30,6 @@ class VirtualKeyboard:
         QUIT: "X (Q)",
         LANG: "EN/AR (L)",
         ENTER: "ENTER",
-        SHIFT: "SHIFT",
         COPY: "COPY",
     }
 
@@ -86,8 +84,6 @@ class VirtualKeyboard:
         self.text_padding = 10
         self.text_line_height = 28
         self.caps_lock = False  # Lowercase by default
-        # One-shot SHIFT: capitalizes next applicable English letter only.
-        self.shift_active = False
         # Brief on-screen feedback after COPY.
         self.copy_feedback = ""
         self.copy_feedback_until = 0.0
@@ -248,9 +244,8 @@ class VirtualKeyboard:
         # Keep total width aligned with the letter rows.
         fixed = 90
         special_keys = [
-            (self.SHIFT, fixed),
             (self.CAPS, fixed),
-            (self.SPACE, row_width - 4 * fixed - 4 * self.gap),
+            (self.SPACE, row_width - 3 * fixed - 3 * self.gap),
             (self.ENTER, fixed),
             (self.BKSP, fixed),
         ]
@@ -460,12 +455,11 @@ class VirtualKeyboard:
         """Keys that should repeat while a pinch is held.
 
         Control/layout keys are not repeatable to avoid accidental toggles
-        (e.g. SHIFT flipping while held). Depth mode uses press events and does
+        (e.g. CAPS flipping while held). Depth mode uses press events and does
         not repeat while held.
         """
         return label not in {
             self.CAPS,
-            self.SHIFT,
             self.MODE,
             self.LANG,
             self.NUMPAD,
@@ -662,18 +656,8 @@ class VirtualKeyboard:
         return len(label) == 1 and label.isascii() and label.isalpha()
 
     def should_uppercase_letter(self, label):
-        """SHIFT is one-shot and applies only to applicable English letters.
-
-        Interaction with CAPS uses XOR: CAPS makes letters uppercase by default;
-        an active SHIFT inverts that for the next English letter only. This
-        matches common keyboard behavior and keeps the two states explicit.
-        """
-        if not self.is_english_letter(label):
-            return False
-        return self.caps_lock ^ self.shift_active
-
-    def consume_shift(self):
-        self.shift_active = False
+        """CAPS applies only to English letters (Arabic has no case)."""
+        return self.caps_lock and self.is_english_letter(label)
 
     def set_copy_feedback(self, message):
         self.copy_feedback = message
@@ -703,10 +687,6 @@ class VirtualKeyboard:
             return
 
         match key_label:
-            case self.SHIFT:
-                # One-shot toggle; does not type and does not consume itself.
-                self.shift_active = not self.shift_active
-
             case self.CAPS:
                 self.caps_lock = not self.caps_lock
 
@@ -751,22 +731,15 @@ class VirtualKeyboard:
                 self.toggle_language()
 
             case _:
-                # SHIFT only affects the next applicable English alphabetic
-                # character. Special keys above intentionally do not consume it.
                 if self.is_english_letter(key_label):
                     character = (
                         key_label.upper()
                         if self.should_uppercase_letter(key_label)
                         else key_label.lower()
                     )
-                    self.consume_shift()
                 else:
                     # Arabic letters, digits, punctuation: preserve as-is.
-                    # (Arabic has no case; SHIFT is not consumed.)
-                    if len(key_label) == 1 and key_label.isalpha():
-                        character = key_label
-                    else:
-                        character = key_label
+                    character = key_label
                 self.insert_text(character)
 
 
@@ -822,7 +795,6 @@ class VirtualKeyboard:
         self.cursor = None
         self.current_key = None
         self.next_repeat_time = None
-        self.shift_active = False
 
 
     def draw_clear_button(self, frame):
@@ -920,7 +892,6 @@ class VirtualKeyboard:
 
             if (
                 (key["label"] == self.CAPS and self.caps_lock)
-                or (key["label"] == self.SHIFT and self.shift_active)
                 or (key["label"] == self.NUMPAD and self.numpad_visible)
                 or (key["label"] == self.KEYBOARD and self.keyboard_visible)
             ):
@@ -961,7 +932,7 @@ class VirtualKeyboard:
 
         if self.active_modal is None:
             # Mode is shown at the bottom-right (pipeline); language and
-            # SHIFT/CAPS show on the keys themselves
+            # CAPS show on the keys themselves
             self.draw_copy_feedback(frame, 50)
 
         return frame
@@ -1022,7 +993,7 @@ class VirtualKeyboard:
         )
 
     def get_display_label(self, label):
-        """Letters follow current case state (CAPS XOR one-shot SHIFT)."""
+        """Letters follow current case state (CAPS)."""
 
         if self.is_english_letter(label):
             return label.upper() if self.should_uppercase_letter(label) else label.lower()

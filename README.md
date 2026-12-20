@@ -72,8 +72,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 In the settings you can change the mode and the dwell time, and turn the metrics
 and the open palms and thumb up gestures on or off. They reset when the app restarts.
 
-`SHIFT` capitalizes only the next letter; `CAPS` stays on until you press it
-again.
+`CAPS` switches to capital letters, and stays on until you press it again.
 
 ## ☁️ Deploy to Streamlit Community Cloud
 
