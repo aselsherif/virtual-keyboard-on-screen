@@ -47,7 +47,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 
 | Mode | Press | Press the same key again |
 |---|---|---|
-| 🤏 **PINCH** (default) | Pinch your thumb and index finger | Open your fingers and pinch again after 0.5 s, or keep pinching to repeat |
+| 🤏 **PINCH** (default) | Pinch your thumb and index finger | Open your fingers and pinch again after 0.2 s, or keep pinching to repeat |
 | ⏳ **DWELL** | Hold still on the key for 0.8 s | Move off the key and back |
 | 👆 **DEPTH** (experimental) | Move your finger toward the camera | Pull back, then move forward again |
 
@@ -126,5 +126,5 @@ uv run python -m unittest discover -s tests
   `src/shared/hand_tracker.py`. A higher value makes pinching easier; keep it
   below `PINCH_RELEASE_RATIO`.
 - **One pinch types twice, or fast pinches are ignored:** after each press, new
-  pinches are ignored for 0.5 s. Change `pinch_stall_time` in
+  pinches are ignored for 0.2 s. Change `pinch_stall_time` in
   `src/shared/keyboard.py`.

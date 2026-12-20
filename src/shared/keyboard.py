@@ -113,7 +113,7 @@ class VirtualKeyboard:
         self.repeat_interval = 0.2  # Repeat every 200 ms
 
         # Pinch stall: after a press, ignore new pinches for this long
-        self.pinch_stall_time = 0.5
+        self.pinch_stall_time = 0.2
         self.stall_until = 0.0
 
         # Current key repetition state

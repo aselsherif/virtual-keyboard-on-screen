@@ -114,7 +114,7 @@ numbers, for example `Pinch: 0.12 / 0.17`.
 Three rules stop a shaky pinch from typing extra letters:
 
 - **Two limits:** the pinch starts below 0.17 but ends only above 0.21.
-- **Stall:** after a press, new pinches are ignored for 0.5 s. The key stays lit
+- **Stall:** after a press, new pinches are ignored for 0.2 s. The key stays lit
   until then.
 - **One pinch, one key:** sliding to another key while pinching types nothing.
 

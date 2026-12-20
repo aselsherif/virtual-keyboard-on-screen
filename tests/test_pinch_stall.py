@@ -30,7 +30,7 @@ class TestPinchStall(unittest.TestCase):
     def test_pinch_during_stall_is_dropped(self):
         self.step(0.0, A, True)
         self.step(0.1, A, False)
-        self.step(0.2, A, True)
+        self.step(0.15, A, True)
         self.assertEqual(self.kb.typed_text, "a")
         # Still held when the stall ends: no late letter, no repeat
         self.step(0.6, A, True)
@@ -40,13 +40,13 @@ class TestPinchStall(unittest.TestCase):
     def test_pinch_after_stall_types(self):
         self.step(0.0, A, True)
         self.step(0.1, A, False)
-        self.step(0.55, B, True)
+        self.step(0.25, B, True)
         self.assertEqual(self.kb.typed_text, "ab")
 
     def test_new_pinch_works_after_a_dropped_one(self):
         self.step(0.0, A, True)
         self.step(0.1, A, False)
-        self.step(0.2, A, True)
+        self.step(0.15, A, True)
         self.step(0.6, A, False)
         self.step(0.7, B, True)
         self.assertEqual(self.kb.typed_text, "ab")
@@ -76,15 +76,15 @@ class TestPinchStall(unittest.TestCase):
         self.step(0.0, A, True)
         self.step(1.05, A, True)
         self.step(1.1, A, False)
-        self.step(1.3, A, True)
+        self.step(1.2, A, True)
         self.assertEqual(self.kb.typed_text, "aa")
 
     def test_key_stays_lit_during_the_stall(self):
         self.step(0.0, A, True)
         self.step(0.1, A, False)
-        self.now = 100.4
+        self.now = 100.19
         self.assertTrue(self.kb.is_key_active(A))
-        self.now = 100.6
+        self.now = 100.25
         self.assertFalse(self.kb.is_key_active(A))
 
 
