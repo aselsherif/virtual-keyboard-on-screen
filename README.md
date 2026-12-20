@@ -55,7 +55,7 @@ pressing the text box. Then point at a key with your index finger and press it.
 
 | Gesture | Result |
 |---|---|
-| Two open palms facing the screen, for 0.4 s | Shows the keyboard |
+| Two open palms facing the screen, for 0.5 s | Shows the keyboard |
 | Thumb up with either hand, for 0.5 s | Confirms the open window (**DONE** in the settings, **QUIT** when closing the app). With no window open, hides the keyboard |
 | Only the index finger open, pointing at the text box | The text cursor follows your finger. Open your hand to leave it there |
 

@@ -48,7 +48,7 @@ class HandTracker:
     # middle joint (PIP); curled fingers come out below 1.
     FINGER_EXTENDED_RATIO = 1.15
     # Hold the gesture this long before it fires (avoids passing hands).
-    PALMS_HOLD_SECONDS = 0.4
+    PALMS_HOLD_SECONDS = 0.5
     # Fingers count as curled when the tip is no farther from the wrist
     # than this times the PIP joint.
     FINGER_CURLED_RATIO = 1.0
